@@ -41,7 +41,9 @@ export function createMonitor(orca: OrcaWorkerApi, roots: SessionRoots = default
     const byId = context.workspaceId ? local.find((entry) => entry.id === context.workspaceId) : undefined
     const byName = local.find((entry) => entry.name === context.displayName && (entry.branch ?? '') === (context.branch ?? ''))
     const chosen = byId ?? byName
-    return chosen ? { id: chosen.id, name: chosen.name, branch: chosen.branch, path: chosen.path } : null
+    // A main checkout is named after its branch; the project name reads better.
+    const name = chosen?.project?.trim() || chosen?.name
+    return chosen && name ? { id: chosen.id, name, branch: chosen.branch, path: chosen.path } : null
   }
 
   async function build(): Promise<Snapshot> {

@@ -76,9 +76,10 @@ function stageLabel(task: TaskView): string {
   return task.checked ? 'done' : 'todo'
 }
 
+/** Orca's Progress takes a percent from 0 to 100. */
 function stageProgress(stage: Stage | null): number | null {
   if (!stage || stage === 'todo' || stage === 'dropped') return null
-  return (TRACK.indexOf(stage) + 1) / TRACK.length
+  return Math.round(((TRACK.indexOf(stage) + 1) / TRACK.length) * 100)
 }
 
 function shortId(ref: string): string {
@@ -215,7 +216,7 @@ function CardSection({ card, showFinished }: { card: CardView; showFinished: boo
               </Text>
             ) : null}
           </Row>
-          {counts.total ? <Progress label={card.title + ' 진행률'} labelHidden value={counts.finished / counts.total} /> : null}
+          {counts.total ? <Progress label={card.title + ' 진행률'} labelHidden value={Math.round((counts.finished / counts.total) * 100)} /> : null}
         </Stack>
         {tasks.length ? (
           <Stack gap="none">
