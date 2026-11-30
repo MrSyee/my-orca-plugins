@@ -1,0 +1,45 @@
+{
+  "manifestVersion": 2,
+  "id": "orca-session-monitoring",
+  "name": "Session Monitoring",
+  "version": "0.1.0",
+  "description": "Shows the plan-board cards in progress for the focused repository, each task's stage, and what the Codex or Claude Code session named on the card is doing now.",
+  "engines": {
+    "orca": ">=1.4.259"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "monitor",
+        "title": "Session Monitoring",
+        "icon": "activity",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "monitor",
+        "icon": "activity",
+        "command": "monitor.toggle"
+      }
+    ],
+    "commands": [
+      {
+        "id": "monitor.toggle",
+        "title": "Session Monitoring: Toggle the sidebar"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "workspace:write"
+    }
+  ]
+}
