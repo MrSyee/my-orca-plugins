@@ -6,6 +6,14 @@ export function oneLine(text: string, limit = 240): string {
   return flat.length > limit ? flat.slice(0, limit - 1) + '…' : flat
 }
 
+/** Agent messages are Markdown; keep link labels and drop markup so a one-line preview reads. */
+export function plainText(markdown: string): string {
+  return markdown
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\*\*|__|`/g, '')
+    .replace(/^#+s+/gm, '')
+}
+
 export function isStage(value: string): value is Stage {
   return (STAGES as readonly string[]).includes(value)
 }

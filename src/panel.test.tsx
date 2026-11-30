@@ -18,7 +18,7 @@ test('draws the control-tower card, its alerts and open tasks', async () => {
 test('opens a task to show its session detail', async () => {
   const host = mockHost({ requests: { 'monitor.snapshot': snapshot } })
   const view = await mount(panel, { host })
-  await view.press({ text: 'AIPLATFORM-4359 revision 루프 수정 (migration 084)' })
+  await view.press({ label: '펼치기: AIPLATFORM-4359 revision 루프 수정 (migration 084)' })
   assert.ok(view.find({ text: '워커 보고 mr · 카드 implementing' }))
   assert.ok(view.find({ text: '$ go test ./control/...' }))
   assert.deepEqual(view.errors, [])

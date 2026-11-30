@@ -8,6 +8,7 @@ import {
   Collapsible,
   EmptyState,
   Heading,
+  IconButton,
   plugin,
   Progress,
   read,
@@ -155,24 +156,37 @@ function TaskRow({ card, task }: { card: CardView; task: TaskView }) {
       <Box paddingX="xs" paddingY="xs" radius="sm" background={isOpen ? 'muted' : 'none'}>
         <Stack gap="xs">
           <Row justify="between" align="center" gap="xs">
-            <Box grow shrink>
-              <Button variant="ghost" size="sm" onPress={() => set(opened, isOpen ? null : key)}>
+            <IconButton
+              icon={isOpen ? 'collapse' : 'expand'}
+              label={(isOpen ? '접기: ' : '펼치기: ') + task.title}
+              variant="ghost"
+              size="xs"
+              onPress={() => set(opened, isOpen ? null : key)}
+            />
+            <Box grow shrink minWidth={0}>
+              <Text size="sm" truncate>
                 {task.title}
-              </Button>
+              </Text>
             </Box>
-            <Badge tone={stageTone(task)}>{stageLabel(task)}</Badge>
+            <Box shrink={false}>
+              <Badge tone={stageTone(task)}>{stageLabel(task)}</Badge>
+            </Box>
           </Row>
           {progress !== null && !task.finished ? <Progress label={task.title + ' 단계'} labelHidden value={progress} /> : null}
           {session && !task.finished ? (
             <Row gap="xs" align="center">
-              <Badge tone={STATE_TONE[session.state]}>{STATE_TEXT[session.state]}</Badge>
+              <Box shrink={false}>
+                <Badge tone={STATE_TONE[session.state]}>{STATE_TEXT[session.state]}</Badge>
+              </Box>
               {session.lastActivityAt ? (
-                <Text size="xs" muted>
-                  <RelativeTime at={session.lastActivityAt} format="short" />
-                </Text>
+                <Box shrink={false}>
+                  <Text size="xs" muted>
+                    <RelativeTime at={session.lastActivityAt} format="short" />
+                  </Text>
+                </Box>
               ) : null}
               {session.lastMessage ? (
-                <Box grow shrink>
+                <Box grow shrink minWidth={0}>
                   <Text size="xs" muted truncate>
                     {session.lastMessage}
                   </Text>
@@ -196,14 +210,16 @@ function CardSection({ card, showFinished }: { card: CardView; showFinished: boo
       <Stack gap="sm">
         <Stack gap="xs">
           <Row justify="between" align="center" gap="xs">
-            <Box grow shrink>
+            <Box grow shrink minWidth={0}>
               <Text weight="semibold" truncate>
                 {card.title}
               </Text>
             </Box>
-            <Text size="xs" muted>
-              {counts.finished}/{counts.total}
-            </Text>
+            <Box shrink={false}>
+              <Text size="xs" muted>
+                {counts.finished + '/' + counts.total}
+              </Text>
+            </Box>
           </Row>
           <Row gap="xs" wrap>
             {card.kind === 'control-tower' ? <Badge tone="accent">control-tower</Badge> : null}

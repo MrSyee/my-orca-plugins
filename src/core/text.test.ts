@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { reportedStageOf } from './text'
+import { plainText, reportedStageOf } from './text'
 import { parseSessionRef } from './sessions'
 
 test('reads the STAGE line a dev-order worker puts first', () => {
@@ -26,5 +26,9 @@ test('parses session references', () => {
   })
   assert.equal(parseSessionRef(''), null)
   assert.equal(parseSessionRef(null), null)
+})
+
+test('turns a Markdown message into plain text', () => {
+  assert.equal(plainText('[MR !230](https://gitlab/x)를 **머지**했어요. `abc`'), 'MR !230를 머지했어요. abc')
 })
 

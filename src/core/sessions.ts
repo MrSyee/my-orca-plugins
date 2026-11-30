@@ -3,7 +3,7 @@
 import * as fs from 'node:fs/promises'
 import path from 'node:path'
 import type { LiveState, SessionLive } from '../protocol'
-import { asRecord, asString, oneLine, parseJson, reportedStageOf, timeOf, wholeLines } from './text'
+import { asRecord, asString, oneLine, parseJson, plainText, reportedStageOf, timeOf, wholeLines } from './text'
 
 export type SessionRoots = { codexHome: string; claudeHome: string }
 export type SessionRef = { agent: 'codex' | 'claude'; id: string }
@@ -218,7 +218,7 @@ export function parseCodex(lines: string[], now: number): ParsedSession & { sawT
     model,
     lastActivityAt,
     turnStartedAt: turn?.state === 'open' ? turn.startedAt : null,
-    lastMessage: lastMessage ? oneLine(lastMessage) : lastFinal ? oneLine(lastFinal) : null,
+    lastMessage: lastMessage ? oneLine(plainText(lastMessage)) : lastFinal ? oneLine(plainText(lastFinal)) : null,
     reportedStage,
     recent: recent.slice(-RECENT)
   }
@@ -279,7 +279,7 @@ export function parseClaude(lines: string[], now: number): ParsedSession & { saw
     model,
     lastActivityAt,
     turnStartedAt: turn?.state === 'open' ? turn.startedAt : null,
-    lastMessage: lastMessage ? oneLine(lastMessage) : null,
+    lastMessage: lastMessage ? oneLine(plainText(lastMessage)) : null,
     reportedStage,
     recent: recent.slice(-RECENT)
   }
