@@ -4,7 +4,7 @@ An Orca sidebar panel that answers "how far along is the plan?" for the reposito
 
 It reads the plan-board cards in `.plans/in-progress/` of the focused workspace and of every Git worktree of the same repository, and joins each task with the Codex or Claude Code session named on the card.
 
-- **Control-tower cards** (`kind: control-tower`) come first. Each task shows its `Stage` as a step bar and what its session is doing now.
+- **Control-tower cards** (`kind: control-tower`) come first. Each task shows its `Stage` as a pastel step bar, one hue per stage (planning lavender, gates peach, implementing sky, MR aqua, review pink, merged mint, verified and done sage), and what its session is doing now.
 - **Plain plan cards** show checkbox progress.
 - **Alerts** at the top: a session whose turn was interrupted, a turn open with no record for 20 minutes, a session file that cannot be found, a worker that reported a later `STAGE:` than the card records, a `Blocked` line, an unknown `Stage` value, and a card whose tasks are all finished but which is still in progress.
 - **Status bar**: done / total of the first card, with counts of working tasks and tasks that need you.
@@ -53,5 +53,5 @@ npx -p typescript tsc -p .
 orca plugin dev watch .
 ```
 
-Orca transpiles `src/` directly; there is no build step. `src/core/` holds the parsers and the join and has no Orca dependency.
+Orca transpiles `src/` directly; there is no build step. `src/core/` holds the parsers and the join and has no Orca dependency. The panel is a plain HTML page in `panel/`: `render.js` turns a snapshot into markup and is tested in Node, `app.js` asks the worker and redraws. It is HTML rather than Orca components so the bars can use their own colours.
 

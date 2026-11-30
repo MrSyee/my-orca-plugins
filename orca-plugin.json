@@ -16,8 +16,7 @@
         "id": "monitor",
         "title": "Session Monitoring",
         "icon": "activity",
-        "entry": "src/panel.tsx",
-        "ui": "components"
+        "entry": "panel/index.html"
       }
     ],
     "statusBarItems": [
