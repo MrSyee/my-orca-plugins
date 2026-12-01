@@ -9,10 +9,17 @@ export type SessionCost = {
   id: string
   title: string | null
   cwd: string | null
+  /** Cost inside the period. */
   usd: number
+  /** Cost of the whole session as far as it was read (the last 14 days of activity). */
+  total: number
   lastAt: number
   subagents: number
 }
+
+export type PeriodCost = { usd: number; byModel: ModelCost[]; sessions: SessionCost[] }
+
+export type PeriodKey = 'today' | 'week' | 'all'
 
 export type CostSnapshot = {
   generatedAt: number
@@ -20,7 +27,8 @@ export type CostSnapshot = {
   workspace: { name: string; path: string } | null
   /** The session the status bar shows: Orca's terminal agent in the focused workspace, else its newest. */
   current: (SessionCost & { today: number; how: 'terminal' | 'newest' }) | null
-  today: { usd: number; byModel: ModelCost[]; sessions: SessionCost[] }
+  /** today: the local day. week: the last 7 days. all: everything read (sessions active in the last 14 days). */
+  periods: Record<PeriodKey, PeriodCost>
   rate: { krw: number; source: string; fetchedAt: number } | null
   unpriced: string[]
   error: string | null

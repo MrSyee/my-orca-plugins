@@ -3,7 +3,7 @@ import { render } from './render.js'
 
 const root = document.getElementById('app')
 let snapshot = null
-const ui = { allSessions: false }
+const ui = { allSessions: false, period: localStorage.getItem('period') || 'today' }
 
 function draw() {
   root.innerHTML = render(snapshot, ui)
@@ -24,6 +24,13 @@ root.addEventListener('click', (event) => {
   if (!target) return
   if (target.dataset.more !== undefined) {
     ui.allSessions = true
+    draw()
+  } else if (target.dataset.period) {
+    ui.period = target.dataset.period
+    ui.allSessions = false
+    try {
+      localStorage.setItem('period', ui.period)
+    } catch {}
     draw()
   } else if (target.dataset.refresh !== undefined) {
     void load('cost.refresh')

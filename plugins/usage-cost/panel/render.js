@@ -2,6 +2,12 @@
 
 const HUES = ['sky', 'lavender', 'mint', 'peach', 'pink', 'aqua', 'sage', 'coral']
 
+export const PERIODS = [
+  ['today', '오늘'],
+  ['week', '7일'],
+  ['all', '최근 14일']
+]
+
 export function escape(value) {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -81,7 +87,7 @@ function current(snapshot, now) {
   let html = '<section class="block current"><h2>이 세션</h2>'
   html += '<div class="title">' + escape(nameOf(session)) + '</div>'
   html += '<div class="figure">' + amount(session.usd, rate, true) + '</div>'
-  const meta = [session.agent, '오늘 ' + usd(session.today)]
+  const meta = [session.agent, '세션 전체 · 오늘 ' + usd(session.today)]
   if (session.subagents) meta.push('서브에이전트 ' + session.subagents)
   if (session.lastAt) meta.push(ago(session.lastAt, now))
   html += '<div class="meta">' + escape(meta.join(' · ')) + '</div>'
@@ -89,19 +95,20 @@ function current(snapshot, now) {
   return html + '</section>'
 }
 
-function sessions(snapshot, ui, now) {
-  const list = snapshot.today.sessions
+function sessions(snapshot, period, ui, now) {
+  const list = period.sessions
   if (!list.length) return ''
   const rate = snapshot.rate?.krw
   const shown = ui.allSessions ? list : list.slice(0, 6)
   const max = list[0].usd || 1
-  let html = '<section class="block"><h2>오늘 세션</h2><div class="rows">'
+  let html = '<section class="block"><h2>세션</h2><div class="rows">'
   for (const session of shown) {
     const mine = snapshot.current && snapshot.current.agent === session.agent && snapshot.current.id === session.id
     html += '<div class="srow' + (mine ? ' mine' : '') + '">'
     html += '<div class="sline"><span class="sname">' + escape(nameOf(session)) + '</span>' + amount(session.usd, rate, false) + '</div>'
     html += '<div class="meter"><span class="fill hue-' + (mine ? 'lavender' : 'sky') + '" style="width:' + Math.max(2, (session.usd / max) * 100).toFixed(1) + '%"></span></div>'
-    html += '<div class="meta">' + escape([session.agent, session.subagents ? '서브에이전트 ' + session.subagents : null, ago(session.lastAt, now)].filter(Boolean).join(' · ')) + '</div>'
+    const whole = ui.period !== 'all' && session.total > session.usd + 0.005 ? '세션 전체 ' + usd(session.total) : null
+    html += '<div class="meta">' + escape([session.agent, whole, session.subagents ? '서브에이전트 ' + session.subagents : null, ago(session.lastAt, now)].filter(Boolean).join(' · ')) + '</div>'
     html += '</div>'
   }
   html += '</div>'
@@ -109,11 +116,11 @@ function sessions(snapshot, ui, now) {
   return html + '</section>'
 }
 
-function models(snapshot, hues) {
-  const list = snapshot.today.byModel
+function models(snapshot, period, hues) {
+  const list = period.byModel
   if (!list.length) return ''
   const rate = snapshot.rate?.krw
-  let html = '<section class="block"><h2>모델별</h2>' + modelBar(list, snapshot.today.usd, hues) + '<div class="rows">'
+  let html = '<section class="block"><h2>모델별</h2>' + modelBar(list, period.usd, hues) + '<div class="rows">'
   for (const model of list) {
     const hit = model.tokens.input ? Math.round((model.tokens.cached / model.tokens.input) * 100) : 0
     html += '<div class="mrow"><span class="dot hue-' + hues[model.model] + '"></span><span class="mname">' + escape(model.model) + (model.priced ? '' : ' <em>단가 없음</em>') + '</span>' + amount(model.usd, rate, false) + '</div>'
@@ -122,21 +129,28 @@ function models(snapshot, hues) {
   return html + '</div></section>'
 }
 
-/** ui: { allSessions: boolean } */
+/** ui: { allSessions: boolean, period: 'today' | 'week' | 'all' } */
 export function render(snapshot, ui, now = Date.now()) {
-  if (!snapshot) return '<main class="body"><p class="note">불러오는 중…</p></main>'
-  const hues = hueOf(snapshot.today.byModel)
+  // A worker from an older version may still answer with another shape while Orca reloads it.
+  if (!snapshot || !snapshot.periods) return '<main class="body"><p class="note">불러오는 중…</p></main>'
+  const key = PERIODS.some(([name]) => name === ui.period) ? ui.period : 'today'
+  const period = snapshot.periods[key]
+  const label = PERIODS.find(([name]) => name === key)[1]
+  const hues = hueOf(snapshot.periods.all.byModel)
   const rate = snapshot.rate?.krw
   let body = '<header><h1>Usage Cost</h1><button class="ghost" data-refresh>새로고침</button></header>'
   if (snapshot.error) body += '<div class="alert">' + escape(snapshot.error) + '</div>'
   body += current(snapshot, now)
-  body += sessions(snapshot, ui, now)
-  body += models(snapshot, hues)
+  body += '<nav class="tabs" aria-label="기간">' + PERIODS.map(([name, text]) => '<button data-period="' + name + '" aria-pressed="' + (name === key) + '">' + text + '</button>').join('') + '</nav>'
+  if (!period.sessions.length) body += '<p class="note">' + label + ' 기록된 사용량이 없어요.</p>'
+  body += sessions(snapshot, period, ui, now)
+  body += models(snapshot, period, hues)
   if (snapshot.unpriced.length) body += '<p class="note">단가가 없어 0으로 센 모델: ' + escape(snapshot.unpriced.join(', ')) + '</p>'
-  body += '<p class="note">API 정가로 환산한 값이에요. Copilot 같은 구독 요금의 실제 청구와는 달라요. 9router 같은 다른 도구와도 단가 기준이 달라 금액이 다를 수 있어요.</p>'
+  body += '<p class="note">API 정가로 환산한 값이에요. Copilot 같은 구독 요금의 실제 청구와는 달라요. 9router 같은 다른 도구와도 단가 기준이 달라 금액이 다를 수 있어요. 최근 14일 안에 활동한 세션만 읽어요.</p>'
 
-  let foot = '<footer><div class="fline"><span class="flabel">오늘 ' + escape(snapshot.day.slice(5).replace('-', '/')) + '</span>' + amount(snapshot.today.usd, rate, true) + '</div>'
-  foot += modelBar(snapshot.today.byModel, snapshot.today.usd, hues)
+  const today = snapshot.periods.today
+  let foot = '<footer><div class="fline"><span class="flabel">오늘 ' + escape(snapshot.day.slice(5).replace('-', '/')) + '</span>' + amount(today.usd, rate, true) + '</div>'
+  foot += modelBar(today.byModel, today.usd, hues)
   foot += '<div class="meta">' + (snapshot.rate ? '환율 ₩' + Math.round(snapshot.rate.krw).toLocaleString('ko-KR') + ' · ' + escape(snapshot.rate.source) : '환율을 아직 받지 못했어요') + ' · 갱신 ' + ago(snapshot.generatedAt, now) + '</div></footer>'
   return '<main class="body">' + body + '</main>' + foot
 }

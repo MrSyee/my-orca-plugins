@@ -1,14 +1,15 @@
 import { assert, test } from 'orca/testing'
-import { dayOf, sumUsage } from './totals'
+import { dayOf, lastDays, rollUp } from './totals'
 import type { FileUsage } from './usage'
 
 const KST = 9
 const NOW = Date.parse('2026-12-01T03:00:00Z')
 const day = dayOf(NOW, KST)
 
-test('a local day starts at local midnight', () => {
+test('a local day starts at local midnight, and a week ends today', () => {
   assert.equal(day.key, '2026-12-01')
   assert.equal(new Date(day.start).toISOString(), '2026-11-30T15:00:00.000Z')
+  assert.equal(new Date(lastDays(day, 7).start).toISOString(), '2026-11-24T15:00:00.000Z')
 })
 
 const tokens = (input: number, cached: number, output: number) => ({ input, cached, cacheWrite: 0, output })
@@ -21,6 +22,7 @@ const files: FileUsage[] = [
     cwd: '/repo',
     title: null,
     rows: [
+      { at: Date.parse('2026-11-20T00:00:00Z'), model: 'gpt-6.2-sol', tokens: tokens(1_000_000, 0, 0) },
       { at: Date.parse('2026-11-30T14:59:00Z'), model: 'gpt-6.2-sol', tokens: tokens(1_000_000, 0, 0) },
       { at: Date.parse('2026-11-30T15:01:00Z'), model: 'gpt-6.2-sol', tokens: tokens(1_000_000, 0, 0) }
     ]
@@ -43,20 +45,26 @@ const files: FileUsage[] = [
   }
 ]
 
-test('sums today only, rolls subagents into their parent session and lists unpriced models', () => {
-  const totals = sumUsage(files, day, new Map([['parent', '부모 세션']]))
-  assert.ok(Math.abs(totals.today.usd - 2.1) < 1e-9, String(totals.today.usd))
-  assert.deepEqual(totals.today.byModel.map((model) => [model.model, Number(model.usd.toFixed(2)), model.priced]), [
+test('sums a period, rolls subagents into their parent and keeps the whole-session total', () => {
+  const rollup = rollUp(files, new Map([['parent', '부모 세션']]))
+  const today = rollup.period(day)
+  assert.ok(Math.abs(today.usd - 2.1) < 1e-9, String(today.usd))
+  assert.deepEqual(today.byModel.map((model) => [model.model, Number(model.usd.toFixed(2)), model.priced]), [
     ['gpt-6.2-sol', 2, true],
     ['gpt-6-luna', 0.1, true],
     ['mystery-model', 0, false]
   ])
-  const parent = totals.today.sessions[0]
+  const parent = today.sessions[0]
   assert.equal(parent.title, '부모 세션')
   assert.equal(parent.subagents, 1)
   assert.ok(Math.abs(parent.usd - 2.1) < 1e-9)
-  assert.ok(Math.abs((totals.sessionTotals.get('codex:parent') ?? 0) - 4.1) < 1e-9, 'all-time total includes yesterday')
-  assert.equal(totals.topOf('codex', 'child'), 'codex:parent')
-  assert.deepEqual(totals.unpriced, ['mystery-model'])
+  assert.ok(Math.abs(parent.total - 6.1) < 1e-9, 'total covers every read row')
+  assert.equal(rollup.topOf('codex', 'child'), 'codex:parent')
+  assert.deepEqual(rollup.unpriced, ['mystery-model'])
+
+  const week = rollup.period(lastDays(day, 7))
+  assert.ok(Math.abs(week.usd - 4.1) < 1e-9, 'the week leaves out 11-20')
+  const all = rollup.period({ start: 0, end: Number.MAX_SAFE_INTEGER })
+  assert.ok(Math.abs(all.usd - 6.1) < 1e-9)
 })
 

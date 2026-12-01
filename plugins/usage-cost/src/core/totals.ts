@@ -1,9 +1,10 @@
-// Sums usage rows into today's totals, per model and per top-level session.
-import type { CostSnapshot, ModelCost, SessionCost, Tokens } from '../protocol'
+// Sums usage rows into per-period totals, per model and per top-level session.
+import type { ModelCost, PeriodCost, SessionCost, Tokens } from '../protocol'
 import { costOf, normalizeModel, priceOf, type Price } from './prices'
 import type { FileUsage } from './usage'
 
 export type Day = { key: string; start: number; end: number }
+export type Window = { start: number; end: number }
 
 /** The local calendar day containing now, for a UTC offset in hours. */
 export function dayOf(now: number, offsetHours: number): Day {
@@ -13,6 +14,11 @@ export function dayOf(now: number, offsetHours: number): Day {
   return { key, start, end: start + 86_400_000 }
 }
 
+/** The days days ending with today, as one window. */
+export function lastDays(day: Day, days: number): Window {
+  return { start: day.start - (days - 1) * 86_400_000, end: day.end }
+}
+
 const add = (into: Tokens, from: Tokens) => {
   into.input += from.input
   into.cached += from.cached
@@ -20,18 +26,16 @@ const add = (into: Tokens, from: Tokens) => {
   into.output += from.output
 }
 
-export type Totals = Pick<CostSnapshot, 'today' | 'unpriced'> & {
-  /** All-time cost per top-level session key (agent:id), subagents included. */
-  sessionTotals: Map<string, number>
+export type Rollup = {
+  /** agent:id of the top-level session a file belongs to; subagents fold into their parent. */
   topOf: (agent: string, id: string) => string
+  /** Cost of every read row per top-level session, whatever its date. */
+  sessionTotals: Map<string, number>
+  unpriced: string[]
+  period: (window: Window) => PeriodCost
 }
 
-export function sumUsage(
-  files: FileUsage[],
-  day: Day,
-  titles: Map<string, string>,
-  overrides: Record<string, Price> = {}
-): Totals {
+export function rollUp(files: FileUsage[], titles: Map<string, string>, overrides: Record<string, Price> = {}): Rollup {
   const byKey = new Map(files.map((file) => [file.agent + ':' + file.id, file]))
   const topOf = (agent: string, id: string): string => {
     let key = agent + ':' + id
@@ -43,55 +47,64 @@ export function sumUsage(
     return key
   }
 
-  const models = new Map<string, ModelCost>()
-  const sessions = new Map<string, SessionCost>()
-  const sessionTotals = new Map<string, number>()
+  // Price every row once.
   const unpriced = new Set<string>()
-  let usd = 0
-
-  for (const file of files) {
-    const top = topOf(file.agent, file.id)
-    const topFile = byKey.get(top) ?? file
-    for (const row of file.rows) {
+  const priced = files.map((file) => ({
+    file,
+    top: topOf(file.agent, file.id),
+    rows: file.rows.map((row) => {
       const price = priceOf(row.model, overrides)
-      const cost = price ? costOf(row.tokens, price) : 0
       if (!price) unpriced.add(normalizeModel(row.model))
-      sessionTotals.set(top, (sessionTotals.get(top) ?? 0) + cost)
-      if (row.at < day.start || row.at >= day.end) continue
-      usd += cost
-      const name = normalizeModel(row.model)
-      const model = models.get(name) ?? { model: name, usd: 0, tokens: { input: 0, cached: 0, cacheWrite: 0, output: 0 }, priced: price !== null }
-      model.usd += cost
-      add(model.tokens, row.tokens)
-      models.set(name, model)
-      const session = sessions.get(top) ?? {
-        agent: topFile.agent,
-        id: topFile.id,
-        title: titles.get(topFile.id) ?? topFile.title,
-        cwd: topFile.cwd,
-        usd: 0,
-        lastAt: 0,
-        subagents: 0
+      return { ...row, model: normalizeModel(row.model), usd: price ? costOf(row.tokens, price) : 0, priced: price !== null }
+    })
+  }))
+
+  const sessionTotals = new Map<string, number>()
+  for (const { top, rows } of priced) for (const row of rows) sessionTotals.set(top, (sessionTotals.get(top) ?? 0) + row.usd)
+
+  function period(window: Window): PeriodCost {
+    const models = new Map<string, ModelCost>()
+    const sessions = new Map<string, SessionCost>()
+    const subagents = new Map<string, number>()
+    let usd = 0
+    for (const { file, top, rows } of priced) {
+      const topFile = byKey.get(top) ?? file
+      let touched = false
+      for (const row of rows) {
+        if (row.at < window.start || row.at >= window.end) continue
+        touched = true
+        usd += row.usd
+        const model = models.get(row.model) ?? { model: row.model, usd: 0, tokens: { input: 0, cached: 0, cacheWrite: 0, output: 0 }, priced: row.priced }
+        model.usd += row.usd
+        add(model.tokens, row.tokens)
+        models.set(row.model, model)
+        const session = sessions.get(top) ?? {
+          agent: topFile.agent,
+          id: topFile.id,
+          title: titles.get(topFile.id) ?? topFile.title,
+          cwd: topFile.cwd,
+          usd: 0,
+          total: sessionTotals.get(top) ?? 0,
+          lastAt: 0,
+          subagents: 0
+        }
+        session.usd += row.usd
+        session.lastAt = Math.max(session.lastAt, row.at)
+        sessions.set(top, session)
       }
-      session.usd += cost
-      session.lastAt = Math.max(session.lastAt, row.at)
-      sessions.set(top, session)
+      if (touched && file.parent) subagents.set(top, (subagents.get(top) ?? 0) + 1)
     }
-  }
-  for (const file of files) {
-    if (!file.parent) continue
-    const session = sessions.get(topOf(file.agent, file.id))
-    if (session && file.rows.some((row) => row.at >= day.start && row.at < day.end)) session.subagents++
-  }
-  return {
-    today: {
+    for (const [top, count] of subagents) {
+      const session = sessions.get(top)
+      if (session) session.subagents = count
+    }
+    return {
       usd,
       byModel: [...models.values()].sort((a, b) => b.usd - a.usd),
       sessions: [...sessions.values()].sort((a, b) => b.usd - a.usd)
-    },
-    unpriced: [...unpriced].sort(),
-    sessionTotals,
-    topOf
+    }
   }
+
+  return { topOf, sessionTotals, unpriced: [...unpriced].sort(), period }
 }
 

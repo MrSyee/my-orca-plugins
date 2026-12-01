@@ -8,15 +8,17 @@ import { asString, parseJson } from './shared/json'
 import * as fs from 'node:fs/promises'
 import { money } from './core/format'
 import { fetchJson, isFresh, parseRate, RATE_URL, storedRate, type Fetcher, type Rate } from './core/rate'
-import { dayOf, sumUsage } from './core/totals'
+import { dayOf, lastDays, rollUp } from './core/totals'
 import { readUsage, type FileUsage } from './core/usage'
-import type { CostSnapshot, SessionCost } from './protocol'
+import type { CostSnapshot, PeriodCost, SessionCost } from './protocol'
 
 const TICK_MS = 10_000
 const STATUS_ITEM = 'cost'
 const RATE_KEY = 'rate'
 /** The status bar shows the current session's all-time cost, so sessions touched in this window are read whole. */
 const RECENT_MS = 14 * 86_400_000
+/** An Orca terminal session idle longer than this yields to a busier session in the same folder. */
+const TERMINAL_STALE_MS = 30 * 60_000
 
 export function defaultRoots(): AgentRoots {
   const home = os.homedir()
@@ -141,41 +143,45 @@ export function createCostMonitor(orca: OrcaWorkerApi, options: MonitorOptions =
     try {
       usages = await readAll(now)
     } catch (error) {
-      return { generatedAt: now, day: day.key, workspace, current: null, today: { usd: 0, byModel: [], sessions: [] }, rate, unpriced: [], error: '세션 기록을 읽지 못했어요: ' + messageOf(error) }
+      const empty: PeriodCost = { usd: 0, byModel: [], sessions: [] }
+      return { generatedAt: now, day: day.key, workspace, current: null, periods: { today: empty, week: empty, all: empty }, rate, unpriced: [], error: '세션 기록을 읽지 못했어요: ' + messageOf(error) }
     }
-    const totals = sumUsage(usages, day, await codexTitles(roots.codexHome))
+    const rollup = rollUp(usages, await codexTitles(roots.codexHome))
+    const periods = {
+      today: rollup.period(day),
+      week: rollup.period(lastDays(day, 7)),
+      all: rollup.period({ start: 0, end: Number.MAX_SAFE_INTEGER })
+    }
 
     let current: CostSnapshot['current'] = null
     if (workspace) {
-      const findTop = (key: string): SessionCost | null => {
-        const [agent, id] = key.split(':')
-        const file = usages.find((usage) => usage.agent === agent && usage.id === id)
-        if (!file) return null
-        const today = totals.today.sessions.find((session) => session.agent + ':' + session.id === key)
-        return today ?? { agent: file.agent, id: file.id, title: file.title, cwd: file.cwd, usd: 0, lastAt: file.rows.at(-1)?.at ?? 0, subagents: 0 }
-      }
+      const sessionOf = (key: string): SessionCost | null =>
+        periods.all.sessions.find((session) => session.agent + ':' + session.id === key) ?? null
+      const todayOf = (key: string): number =>
+        periods.today.sessions.find((session) => session.agent + ':' + session.id === key)?.usd ?? 0
+      let terminal: SessionCost | null = null
       for (const sessionId of await terminalSessionIds(workspace.workspaceId)) {
         const hit = usages.find((usage) => usage.id === sessionId)
         if (!hit) continue
-        const key = totals.topOf(hit.agent, hit.id)
-        const session = findTop(key)
-        if (session) {
-          current = { ...session, usd: totals.sessionTotals.get(key) ?? 0, today: session.usd, how: 'terminal' }
-          break
-        }
+        terminal = sessionOf(rollup.topOf(hit.agent, hit.id))
+        if (terminal) break
       }
-      if (!current) {
-        const newest = usages
-          .filter((usage) => !usage.parent && under(usage.cwd, workspace.path) && usage.rows.length)
-          .sort((a, b) => (b.rows.at(-1)?.at ?? 0) - (a.rows.at(-1)?.at ?? 0))[0]
-        if (newest) {
-          const key = newest.agent + ':' + newest.id
-          const session = findTop(key)
-          if (session) current = { ...session, usd: totals.sessionTotals.get(key) ?? 0, today: session.usd, how: 'newest' }
-        }
+      const newest = periods.all.sessions
+        .filter((session) => under(session.cwd, workspace.path))
+        .sort((a, b) => b.lastAt - a.lastAt)[0] ?? null
+      // Prefer the Orca terminal session unless it went quiet and another session here is busier.
+      const pick =
+        terminal && (now - terminal.lastAt < TERMINAL_STALE_MS || !newest || newest.lastAt <= terminal.lastAt)
+          ? { session: terminal, how: 'terminal' as const }
+          : newest
+            ? { session: newest, how: 'newest' as const }
+            : null
+      if (pick) {
+        const key = pick.session.agent + ':' + pick.session.id
+        current = { ...pick.session, usd: pick.session.total, today: todayOf(key), how: pick.how }
       }
     }
-    return { generatedAt: now, day: day.key, workspace, current, today: totals.today, rate, unpriced: totals.unpriced, error: null }
+    return { generatedAt: now, day: day.key, workspace, current, periods, rate, unpriced: rollup.unpriced, error: null }
   }
 
   async function publish(snapshot: CostSnapshot): Promise<void> {
@@ -185,10 +191,11 @@ export function createCostMonitor(orca: OrcaWorkerApi, options: MonitorOptions =
     orca.panels.post('cost.changed', snapshot)
     const krw = snapshot.rate?.krw ?? null
     const current = snapshot.current
-    const text = current ? '이 세션 ' + money(current.usd, krw) : '오늘 ' + money(snapshot.today.usd, krw)
+    const today = snapshot.periods.today.usd
+    const text = current ? '이 세션 ' + money(current.usd, krw) : '오늘 ' + money(today, krw)
     const tooltip = [
       current ? (current.title ?? current.id) + (current.how === 'newest' ? ' (이 작업공간의 최근 세션)' : '') : null,
-      '오늘 전체 ' + money(snapshot.today.usd, krw),
+      '오늘 전체 ' + money(today, krw),
       'API 정가 환산 · 실제 청구와 달라요'
     ]
       .filter(Boolean)
