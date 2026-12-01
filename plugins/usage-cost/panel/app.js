@@ -17,8 +17,11 @@ const remember = (key, value) => {
 }
 const ui = { tab: saved('tab', 'days'), period: saved('period', 'today'), measure: saved('measure', 'usd'), sort: saved('sort', 'usd'), dayEnd: null, day: null, openProjects: [] }
 
+let hovered = ''
+
 function draw() {
   root.innerHTML = render(snapshot, ui)
+  showDetail(hovered)
 }
 
 async function load(name) {
@@ -68,6 +71,24 @@ root.addEventListener('click', (event) => {
   } else if (target.dataset.refresh !== undefined) {
     void load('cost.refresh')
   }
+})
+
+// Hovering a donut slice shows that model's figures beside the donut; leaving restores the day.
+// Redraws keep the hover: the model under the pointer stays enlarged and detailed.
+function showDetail(model) {
+  hovered = model
+  const details = [...root.querySelectorAll('.donut-sum .detail')]
+  const known = details.some((detail) => detail.dataset.detail === model)
+  for (const detail of details) detail.classList.toggle('shown', detail.dataset.detail === (known ? model : ''))
+  for (const slice of root.querySelectorAll('.slice')) slice.classList.toggle('active', known && slice.dataset.model === model)
+  root.querySelector('.donut')?.classList.toggle('hovering', known && model !== '')
+}
+root.addEventListener('mouseover', (event) => {
+  const slice = event.target.closest?.('.slice')
+  if (slice) showDetail(slice.dataset.model)
+})
+root.addEventListener('mouseout', (event) => {
+  if (event.target.closest?.('.slice') && !event.relatedTarget?.closest?.('.slice')) showDetail('')
 })
 
 orca.plugin.on('cost.changed', (next) => {

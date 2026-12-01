@@ -93,6 +93,11 @@ test('adds every session together per local day', () => {
   assert.deepEqual(days.map((entry) => Number(entry.usd.toFixed(2))), [0, 2, 2.1], '14:59Z on 11-30 is 23:59 local, still 11-30')
   assert.deepEqual(days.map((entry) => entry.requests), [0, 1, 3])
   assert.deepEqual(days.map((entry) => entry.turns), [0, 0, 2], 'subagent prompts are not user turns')
+  assert.deepEqual(days[2].byModel.map((model) => [model.model, model.turns, model.tokens]), [
+    ['gpt-6.2-sol', 2, 1_000_000],
+    ['gpt-6-luna', 0, 1_000_000],
+    ['mystery-model', 0, 10]
+  ], 'a turn without a model takes the session model')
   assert.deepEqual(days[2].byModel.map((model) => model.model), ['gpt-6.2-sol', 'gpt-6-luna', 'mystery-model'])
 })
 

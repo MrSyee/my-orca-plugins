@@ -88,7 +88,14 @@
       .tick { position: absolute; bottom: -18px; left: 0; right: 0; text-align: center; font-size: 11px; color: var(--muted-fg); white-space: nowrap; }
       .col.today .tick, .col.picked .tick { color: var(--fg); font-weight: 600; }
       .donut-wrap { display: flex; align-items: center; gap: 14px; margin: 4px 0 8px; }
-      .donut { width: 96px; height: 96px; flex: none; }
+      .donut { width: 96px; height: 96px; flex: none; overflow: visible; transition: transform .15s ease; }
+      .donut:hover, .donut.hovering { transform: scale(1.06); }
+      .donut .slice { cursor: pointer; transition: stroke-width .15s ease, opacity .15s ease; }
+      .donut.hovering .slice { opacity: .45; }
+      .donut .slice:hover, .donut .slice.active { stroke-width: 8.5; opacity: 1; }
+      .detail { display: none; }
+      .detail.shown { display: block; }
+      .dname { display: flex; align-items: center; gap: 5px; font-weight: 600; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .donut circle { fill: none; stroke-width: 6.5; }
       .donut-track { stroke: var(--track); }
       .donut-sum { min-width: 0; }

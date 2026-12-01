@@ -28,7 +28,7 @@ const snapshot = {
     ...Array.from({ length: 5 }, (_, i) => ({ day: '2026-11-2' + (3 + i), usd: i, turns: i, requests: i, byModel: i ? [{ model: 'gpt-6.2-sol', usd: i, requests: i }] : [] })),
     { day: '2026-11-28', usd: 0, turns: 0, requests: 0, byModel: [] },
     { day: '2026-11-29', usd: 0, turns: 0, requests: 0, byModel: [] },
-    { day: '2026-11-30', usd: 80, turns: 9, requests: 300, byModel: [{ model: 'claude-opus-5.5', usd: 60, requests: 200 }, { model: 'gpt-6.2-sol', usd: 20, requests: 100 }] },
+    { day: '2026-11-30', usd: 80, turns: 9, requests: 300, byModel: [{ model: 'claude-opus-5.5', usd: 60, requests: 200, tokens: 12_000_000, turns: 6 }, { model: 'gpt-6.2-sol', usd: 20, requests: 100, tokens: 3_000_000, turns: 3 }] },
     { day: '2026-12-01', usd: 40, turns: 5, requests: 60, byModel: [{ model: 'claude-opus-5.5', usd: 40, requests: 60 }] }
   ],
   unpriced: ['mystery'],
@@ -79,6 +79,10 @@ test('a picked day opens its model donut, today by default', () => {
   assert.ok(html.includes('data-day="2026-11-30" aria-pressed="true"'))
   assert.ok(html.includes('대화 9 · 요청 300'))
   assert.ok(html.includes('75.0% · 요청 200'))
+  assert.ok(html.includes('class="slice" data-model="claude-opus-5.5"'), 'slices name their model for hover')
+  assert.ok(html.includes('data-detail="claude-opus-5.5"'))
+  assert.ok(html.includes('대화 6 · 토큰 12.0M · 요청 200'), "hover shows the model's turns, tokens and requests")
+  assert.ok(html.includes('class="detail shown" data-detail=""'), 'the whole day shows until a slice is hovered')
   const ring = donut([{ model: 'claude-opus-5.5', usd: 60 }, { model: 'gpt-6.2-sol', usd: 20 }], 80, hues, '11/30')
   assert.equal((ring.match(/stroke-dasharray/g) ?? []).length, 2)
   assert.ok(ring.includes('stroke-dasharray="74.000 26.000"'), '75% less the slice gap')

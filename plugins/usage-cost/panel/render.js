@@ -195,7 +195,7 @@ export function donut(models, total, hues, label) {
     .map((model) => {
       const length = (model.usd / total) * 100
       const shown = Math.max(length - gap, 0.4)
-      const slice = '<circle cx="21" cy="21" r="15.915" stroke="var(--' + (hues[model.model] ?? 'track') + ')" stroke-dasharray="' + shown.toFixed(3) + ' ' + (100 - shown).toFixed(3) + '" stroke-dashoffset="' + (25 - start).toFixed(3) + '"><title>' + escape(model.model + ' ' + usd(model.usd) + ' (' + share(model.usd, total) + ')') + '</title></circle>'
+      const slice = '<circle class="slice" data-model="' + escape(model.model) + '" cx="21" cy="21" r="15.915" stroke="var(--' + (hues[model.model] ?? 'track') + ')" stroke-dasharray="' + shown.toFixed(3) + ' ' + (100 - shown).toFixed(3) + '" stroke-dashoffset="' + (25 - start).toFixed(3) + '"><title>' + escape(model.model + ' ' + usd(model.usd) + ' (' + share(model.usd, total) + ')') + '</title></circle>'
       start += length
       return slice
     })
@@ -250,7 +250,14 @@ export function daily(snapshot, hues, ui) {
 
   html += '<section class="block"><h2>' + escape(dayName(picked.day, snapshot.day)) + ' · 모델별</h2>'
   html += '<div class="donut-wrap">' + donut(picked.byModel, picked.usd, hues, dayName(picked.day, snapshot.day) + ' 모델별 비율')
-  html += '<div class="donut-sum">' + amount(picked.usd, rate, true) + '<div class="meta">' + escape(countsOf(picked) || '사용 없음') + '</div></div></div>'
+  // The whole day shows by default; hovering a slice swaps in that model's figures.
+  html += '<div class="donut-sum"><div class="detail shown" data-detail="">' + amount(picked.usd, rate, true) + '<div class="meta">' + escape(countsOf(picked) || '사용 없음') + '</div></div>'
+  for (const model of picked.byModel.filter((item) => item.usd > 0)) {
+    html += '<div class="detail" data-detail="' + escape(model.model) + '"><div class="dname"><span class="dot hue-' + (hues[model.model] ?? 'idle') + '"></span>' + escape(model.model) + ' <span class="share">' + share(model.usd, picked.usd) + '</span></div>'
+    html += amount(model.usd, rate, true)
+    html += '<div class="meta">대화 ' + (model.turns ?? 0).toLocaleString('en-US') + ' · 토큰 ' + compact(model.tokens ?? 0) + ' · 요청 ' + (model.requests ?? 0).toLocaleString('en-US') + '</div></div>'
+  }
+  html += '</div></div>'
   html += '<div class="rows">'
   for (const model of picked.byModel.filter((item) => item.usd > 0)) {
     html += '<div class="mrow"><span class="dot hue-' + (hues[model.model] ?? 'idle') + '"></span><span class="mname">' + escape(model.model) + ' <span class="share">' + share(model.usd, picked.usd) + ' · 요청 ' + model.requests.toLocaleString('en-US') + '</span></span>' + amount(model.usd, rate, false) + '</div>'

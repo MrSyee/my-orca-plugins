@@ -193,7 +193,10 @@ export function rollUp(files: FileUsage[], titles: Map<string, string>, override
       // Subagent prompts come from their parent, not the user.
       if (file.parent && byKey.has(file.agent + ':' + file.parent)) continue
       for (const turn of file.turns ?? []) {
-        if (turn.at >= first && turn.at < today.end) days[Math.floor((turn.at - first) / 86_400_000)].turns += 1
+        if (turn.at < first || turn.at >= today.end) continue
+        const entry = days[Math.floor((turn.at - first) / 86_400_000)]
+        entry.turns += 1
+        shareOf(entry.models, turn.model ?? latest.get(file.agent + ':' + file.id)?.model ?? '(모델 없음)').turns += 1
       }
     }
     return days.map((entry) => ({ day: entry.day, usd: entry.usd, turns: entry.turns, requests: entry.requests, byModel: shares(entry.models) }))
