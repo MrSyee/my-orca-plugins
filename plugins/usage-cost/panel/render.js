@@ -82,16 +82,37 @@ function share(part, total) {
  * A 100% stacked bar: the full width is the total, each model a segment sized by its share, with a
  * 2px gap between segments. Hovering a segment names the model, its cost and share.
  */
-export function modelBar(models, total, hues, label = '모델별 비용 비율') {
-  const parts = models.filter((model) => model.usd > 0)
+/** What the session bars add up: cost, tokens (input with cache, plus output) or the user's turns. */
+export const MEASURES = [
+  ['usd', '비용'],
+  ['tokens', '토큰'],
+  ['turns', '대화']
+]
+
+const measureOf = (name) => (MEASURES.some(([key]) => key === name) ? name : 'usd')
+
+/** One value in a measure: $2.40, 12.3M 토큰, 대화 4. */
+export function figure(value, measure) {
+  if (measure === 'tokens') return compact(value) + ' 토큰'
+  if (measure === 'turns') return '대화 ' + value.toLocaleString('en-US')
+  return usd(value)
+}
+
+/**
+ * A 100% stacked bar: the full width is the total, each model a segment sized by its share of the
+ * measure, with a 2px gap between segments. Hovering a segment names the model, its value and share.
+ */
+export function modelBar(models, total, hues, label = '모델별 비용 비율', measure = 'usd') {
+  const parts = models.filter((model) => (model[measure] ?? 0) > 0)
   if (!total || !parts.length) return '<div class="stack empty" aria-hidden="true"></div>'
   const segments = parts
     .map((model) => {
-      const tip = model.model + ' ' + usd(model.usd) + ' (' + share(model.usd, total) + ')'
-      return '<span class="seg hue-' + (hues[model.model] ?? 'idle') + '" style="flex-grow:' + model.usd.toFixed(6) + '" title="' + escape(tip) + '"></span>'
+      const value = model[measure]
+      const tip = model.model + ' ' + figure(value, measure) + ' (' + share(value, total) + ')'
+      return '<span class="seg hue-' + (hues[model.model] ?? 'idle') + '" style="flex-grow:' + value.toFixed(6) + '" title="' + escape(tip) + '"></span>'
     })
     .join('')
-  const summary = parts.map((model) => model.model + ' ' + share(model.usd, total)).join(', ')
+  const summary = parts.map((model) => model.model + ' ' + share(model[measure], total)).join(', ')
   return '<div class="stack" role="img" aria-label="' + escape(label + ': ' + summary) + '">' + segments + '</div>'
 }
 
@@ -241,39 +262,62 @@ function periodTabs(key) {
   return '<nav class="tabs small" aria-label="기간">' + PERIODS.map(([name, text]) => '<button data-period="' + name + '" aria-pressed="' + (name === key) + '">' + text + '</button>').join('') + '</nav>'
 }
 
+function measureSwitch(measure) {
+  return '<nav class="segmented" aria-label="집계 단위">' + MEASURES.map(([key, text]) => '<button data-measure="' + key + '" aria-pressed="' + (key === measure) + '">' + text + '</button>').join('') + '</nav>'
+}
+
 const PER_PROJECT = 3
 
 /** Sessions grouped by project, biggest project first, each with its model bar and counts. */
+/** The headline figure of a row: cost with won, or a count with its unit. */
+function headline(value, measure, rate) {
+  if (measure === 'usd') return amount(value, rate, false)
+  if (measure === 'tokens') return '<span class="amount">' + compact(value) + '</span><span class="won">토큰</span>'
+  return '<span class="amount">' + value.toLocaleString('en-US') + '</span><span class="won">대화</span>'
+}
+
+/** Sessions grouped by project, biggest project first in the chosen measure, each with its model bar and counts. */
 export function sessions(snapshot, period, hues, ui, now) {
   const list = period.sessions
   if (!list.length) return ''
   const rate = snapshot.rate?.krw
+  const measure = measureOf(ui.measure)
+  const valueOf = (item) => item[measure] ?? 0
   const groups = new Map()
   for (const session of list) {
     const name = session.project ?? '(폴더 없음)'
-    const group = groups.get(name) ?? { name, usd: 0, turns: 0, requests: 0, sessions: [], models: new Map() }
-    group.usd += session.usd
-    group.turns += session.turns ?? 0
-    group.requests += session.requests ?? 0
+    const group = groups.get(name) ?? { name, usd: 0, tokens: 0, turns: 0, requests: 0, sessions: [], models: new Map() }
+    for (const key of ['usd', 'tokens', 'turns', 'requests']) group[key] += session[key] ?? 0
     group.sessions.push(session)
-    for (const model of session.byModel ?? []) group.models.set(model.model, (group.models.get(model.model) ?? 0) + model.usd)
+    for (const model of session.byModel ?? []) {
+      const entry = group.models.get(model.model) ?? { model: model.model, usd: 0, tokens: 0, turns: 0 }
+      for (const key of ['usd', 'tokens', 'turns']) entry[key] += model[key] ?? 0
+      group.models.set(model.model, entry)
+    }
     groups.set(name, group)
   }
   const open = new Set(ui.openProjects ?? [])
-  let html = legend(snapshot.periods.all.byModel.filter((model) => list.some((session) => (session.byModel ?? []).some((part) => part.model === model.model))), hues)
-  for (const group of [...groups.values()].sort((a, b) => b.usd - a.usd)) {
-    const models = [...group.models].map(([model, usd]) => ({ model, usd })).sort((a, b) => b.usd - a.usd)
-    html += '<section class="block project"><div class="sline"><span class="pname">' + escape(group.name) + '</span>' + amount(group.usd, rate, false) + '</div>'
-    html += modelBar(models, group.usd, hues, group.name + ' 모델별 비율')
-    html += '<div class="meta">세션 ' + group.sessions.length + ' · ' + escape(countsOf(group)) + '</div><div class="rows">'
-    const shown = open.has(group.name) ? group.sessions : group.sessions.slice(0, PER_PROJECT)
+  const unit = MEASURES.find(([key]) => key === measure)[1]
+  let html = ''
+  const used = snapshot.periods.all.byModel.filter((model) => list.some((session) => (session.byModel ?? []).some((part) => part.model === model.model && (part[measure] ?? 0) > 0)))
+  html += legend(used, hues)
+  if (measure === 'turns') html += '<p class="note">대화는 그 대화에서 처음 답한 모델로 세요. 서브에이전트에게 준 지시는 대화로 세지 않아요.</p>'
+  for (const group of [...groups.values()].sort((a, b) => valueOf(b) - valueOf(a) || b.usd - a.usd)) {
+    const models = [...group.models.values()].sort((a, b) => valueOf(b) - valueOf(a))
+    html += '<section class="block project"><div class="sline"><span class="pname">' + escape(group.name) + '</span>' + headline(valueOf(group), measure, rate) + '</div>'
+    html += modelBar(models, valueOf(group), hues, group.name + ' 모델별 ' + unit + ' 비율', measure)
+    const counts = measure === 'usd' ? countsOf(group) : [usd(group.usd), measure === 'turns' ? compact(group.tokens) + ' 토큰' : countsOf(group)].join(' · ')
+    html += '<div class="meta">세션 ' + group.sessions.length + ' · ' + escape(counts) + '</div><div class="rows">'
+    const ordered = [...group.sessions].sort((a, b) => valueOf(b) - valueOf(a) || b.usd - a.usd)
+    const shown = open.has(group.name) ? ordered : ordered.slice(0, PER_PROJECT)
     for (const session of shown) {
       const mine = snapshot.current && snapshot.current.agent === session.agent && snapshot.current.id === session.id
       html += '<div class="srow' + (mine ? ' mine' : '') + '">'
-      html += '<div class="sline"><span class="sname">' + escape(nameOf(session)) + '</span>' + amount(session.usd, rate, false) + '</div>'
-      html += modelBar(session.byModel ?? [], session.usd, hues, nameOf(session) + ' 모델별 비율')
+      html += '<div class="sline"><span class="sname">' + escape(nameOf(session)) + '</span>' + headline(valueOf(session), measure, rate) + '</div>'
+      html += modelBar(session.byModel ?? [], valueOf(session), hues, nameOf(session) + ' 모델별 ' + unit + ' 비율', measure)
       const whole = ui.period !== 'all' && session.total > session.usd + 0.005 ? '세션 전체 ' + usd(session.total) : null
-      const rest = [countsOf(session), whole, session.subagents ? '서브에이전트 ' + session.subagents : null, ago(session.lastAt, now)].filter(Boolean).join(' · ')
+      const others = measure === 'usd' ? [countsOf(session), whole] : measure === 'tokens' ? [usd(session.usd), countsOf(session)] : [usd(session.usd), compact(session.tokens ?? 0) + ' 토큰', session.requests ? '요청 ' + session.requests.toLocaleString('en-US') : null]
+      const rest = [...others, session.subagents ? '서브에이전트 ' + session.subagents : null, ago(session.lastAt, now)].filter(Boolean).join(' · ')
       html += '<div class="meta"><span class="run">' + escape(runOf(session)) + '</span> · ' + escape(rest) + '</div></div>'
     }
     html += '</div>'
@@ -325,7 +369,7 @@ export function render(snapshot, ui, now = Date.now()) {
   body += '<nav class="tabs main" aria-label="보기">' + TABS.map(([name, text]) => '<button data-tab="' + name + '" aria-pressed="' + (name === tab) + '">' + text + '</button>').join('') + '</nav>'
   if (tab === 'days') body += daily(snapshot, hues, ui)
   else {
-    body += periodTabs(key)
+    body += '<div class="toolbar">' + periodTabs(key) + (tab === 'sessions' ? measureSwitch(measureOf(ui.measure)) : '') + '</div>'
     if (!period.sessions.length) body += '<p class="note">' + label + ' 기록된 사용량이 없어요.</p>'
     body += tab === 'sessions' ? sessions(snapshot, period, hues, ui, now) : models(snapshot, period, hues)
   }

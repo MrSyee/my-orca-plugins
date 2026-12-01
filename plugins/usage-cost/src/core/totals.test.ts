@@ -21,7 +21,7 @@ const files: FileUsage[] = [
     parent: null,
     cwd: '/repo',
     title: null,
-    turns: [Date.parse('2026-11-20T00:00:00Z'), Date.parse('2026-11-30T15:00:00Z'), Date.parse('2026-12-01T00:30:00Z')],
+    turns: [{ at: Date.parse('2026-11-20T00:00:00Z'), model: 'gpt-6.2-sol' }, { at: Date.parse('2026-11-30T15:00:00Z'), model: 'gpt-6.2-sol' }, { at: Date.parse('2026-12-01T00:30:00Z'), model: null }],
     rows: [
       { at: Date.parse('2026-11-20T00:00:00Z'), model: 'gpt-6.2-sol', effort: 'high', tokens: tokens(1_000_000, 0, 0) },
       { at: Date.parse('2026-11-30T14:59:00Z'), model: 'gpt-6.2-sol', effort: 'medium', tokens: tokens(1_000_000, 0, 0) },
@@ -34,7 +34,7 @@ const files: FileUsage[] = [
     parent: 'parent',
     cwd: '/repo',
     title: null,
-    turns: [Date.parse('2026-12-01T01:00:00Z')],
+    turns: [{ at: Date.parse('2026-12-01T01:00:00Z'), model: 'gpt-6-luna' }],
     rows: [{ at: Date.parse('2026-12-01T01:00:00Z'), model: 'gpt-6-luna', effort: 'low', tokens: tokens(1_000_000, 0, 0) }]
   },
   {
@@ -72,6 +72,11 @@ test('sums a period, rolls subagents into their parent and keeps the whole-sessi
   assert.equal(parent.turns, 2, "today's prompts of the parent only; the subagent's prompt came from the parent")
   assert.equal(parent.requests, 2, 'one own call today plus the subagent call')
   assert.deepEqual(parent.byModel.map((model) => model.requests), [1, 1])
+  assert.equal(parent.tokens, 2_000_000, 'input plus output of its own call and the subagent call')
+  assert.deepEqual(parent.byModel.map((model) => [model.model, model.tokens, model.turns]), [
+    ['gpt-6.2-sol', 1_000_000, 2],
+    ['gpt-6-luna', 1_000_000, 0]
+  ], 'a turn without a model falls back to the session model; subagent prompts are not turns')
   assert.deepEqual(today.byModel.map((model) => model.requests), [1, 1, 1])
   assert.equal(rollup.topOf('codex', 'child'), 'codex:parent')
   assert.deepEqual(rollup.unpriced, ['mystery-model'])

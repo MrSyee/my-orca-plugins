@@ -36,7 +36,11 @@
       .tabs.main { border-bottom: 1px solid var(--line); gap: 0; }
       .tabs.main button { flex: 1; text-align: center; border-radius: 0; padding: 6px 0; font-size: 12.5px; border-bottom: 2px solid transparent; margin-bottom: -1px; }
       .tabs.main button[aria-pressed="true"] { background: none; font-weight: 600; border-bottom-color: color-mix(in srgb, var(--lavender) 90%, var(--fg)); }
-      .tabs.small { margin-top: -2px; }
+      .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: -2px; flex-wrap: wrap; }
+      .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+      .segmented button { padding: 3px 9px; font-size: 12px; color: var(--muted-fg); text-align: center; }
+      .segmented button + button { border-left: 1px solid var(--line); }
+      .segmented button[aria-pressed="true"] { background: color-mix(in srgb, var(--lavender) 45%, transparent); color: var(--fg); font-weight: 600; }
       .note { font-size: 12px; color: var(--muted-fg); margin: 0; }
       .alert { padding: 7px 10px; border-radius: 8px; font-size: 12.5px; background: color-mix(in srgb, var(--coral) 35%, transparent); border-left: 3px solid var(--coral); }
       .block { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px; min-width: 0; }

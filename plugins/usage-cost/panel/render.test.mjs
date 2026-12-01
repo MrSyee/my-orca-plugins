@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { countsOf, daily, dayWindow, donut, escape, hueOf, krw, legend, modelBar, nameOf, render, runOf, usd } from './render.js'
+import { countsOf, daily, figure, dayWindow, donut, escape, hueOf, krw, legend, modelBar, nameOf, render, runOf, usd } from './render.js'
 
 const NOW = Date.parse('2026-12-01T05:00:00Z')
 const tokens = { input: 1000, cached: 800, cacheWrite: 0, output: 50 }
@@ -8,12 +8,12 @@ const models = [
   { model: 'mystery', usd: 0, tokens, priced: false, requests: 1 },
   { model: 'gpt-6.2-sol', usd: 10, tokens, priced: true, requests: 40 }
 ]
-const session = (id, usd, total, extra = {}) => ({ agent: 'codex', id, title: null, cwd: null, project: 'misc', model: 'gpt-6.2-sol', effort: 'medium', usd, byModel: [{ model: 'gpt-6.2-sol', usd, requests: 3 }], turns: 1, requests: 3, total, lastAt: NOW - 60000, subagents: 0, ...extra })
+const session = (id, usd, total, extra = {}) => ({ agent: 'codex', id, title: null, cwd: null, project: 'misc', model: 'gpt-6.2-sol', effort: 'medium', usd, byModel: [{ model: 'gpt-6.2-sol', usd, requests: 3, tokens: 1000, turns: 1 }], turns: 1, requests: 3, tokens: 1000, total, lastAt: NOW - 60000, subagents: 0, ...extra })
 const today = {
   usd: 40,
   byModel: models,
   sessions: [
-    session('a', 3.2, 12.5, { title: '<4359 리뷰>', cwd: '/repo', project: 'repo', subagents: 2, turns: 4, requests: 25, byModel: [{ model: 'claude-opus-5.5', usd: 2.4, requests: 20 }, { model: 'gpt-6.2-sol', usd: 0.8, requests: 5 }] }),
+    session('a', 3.2, 12.5, { title: '<4359 리뷰>', cwd: '/repo', project: 'repo', subagents: 2, turns: 4, requests: 25, tokens: 3_000_000, byModel: [{ model: 'claude-opus-5.5', usd: 2.4, requests: 20, tokens: 1_000_000, turns: 1 }, { model: 'gpt-6.2-sol', usd: 0.8, requests: 5, tokens: 2_000_000, turns: 3 }] }),
     ...Array.from({ length: 7 }, (_, i) => session('id-' + i, 1, 1))
   ]
 }
@@ -128,4 +128,23 @@ test('explains a fallback session, an empty period and a missing workspace', () 
   assert.ok(none.includes('선택한 작업공간이 없어요.'))
   assert.ok(none.includes('오늘 기록된 사용량이 없어요.'))
   assert.ok(none.includes('환율을 아직 받지 못했어요'))
+})
+
+test('switches the session bars between cost, tokens and turns', () => {
+  assert.equal(figure(1_500_000, 'tokens'), '1.5M 토큰')
+  assert.equal(figure(4, 'turns'), '대화 4')
+  const cost = render(snapshot, { tab: 'sessions', period: 'today' }, NOW)
+  assert.ok(cost.includes('data-measure="usd" aria-pressed="true"'))
+  assert.ok(!render(snapshot, { tab: 'models', period: 'today' }, NOW).includes('data-measure'), 'only the session tab switches')
+
+  const tokens = render(snapshot, { tab: 'sessions', period: 'today', measure: 'tokens' }, NOW)
+  assert.ok(tokens.indexOf('<span class="pname">repo</span>') < tokens.indexOf('<span class="pname">misc</span>'), 'repo has more tokens than misc')
+  assert.ok(tokens.includes('<span class="amount">3.0M</span><span class="won">토큰</span>'))
+  assert.ok(tokens.includes('gpt-6.2-sol 2.0M 토큰 (66.7%)'), 'segments follow token shares')
+  assert.ok(tokens.includes('$3.20 · 대화 4 · 요청 25'), 'cost moves into the detail line')
+
+  const turns = render(snapshot, { tab: 'sessions', period: 'today', measure: 'turns' }, NOW)
+  assert.ok(turns.includes('<span class="amount">4</span><span class="won">대화</span>'))
+  assert.ok(turns.includes('gpt-6.2-sol 대화 3 (75.0%)'))
+  assert.ok(turns.includes('처음 답한 모델로'))
 })

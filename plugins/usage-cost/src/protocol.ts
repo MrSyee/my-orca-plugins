@@ -5,7 +5,8 @@ export type Tokens = { input: number; cached: number; cacheWrite: number; output
 /** requests: API calls made with the model. */
 export type ModelCost = { model: string; usd: number; tokens: Tokens; priced: boolean; requests: number }
 
-export type ModelShare = { model: string; usd: number; requests: number }
+/** tokens: input (cache included) plus output. turns: prompts the model answered first. */
+export type ModelShare = { model: string; usd: number; requests: number; tokens: number; turns: number }
 
 export type SessionCost = {
   agent: 'codex' | 'claude'
@@ -24,6 +25,8 @@ export type SessionCost = {
   /** Inside the period: prompts the user sent, and API calls made (subagents included). */
   turns: number
   requests: number
+  /** Inside the period: input (cache included) plus output tokens, subagents included. */
+  tokens: number
   /** Cost of the whole session as far as it was read (the last 14 days of activity). */
   total: number
   lastAt: number

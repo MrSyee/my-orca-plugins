@@ -28,7 +28,7 @@ test('turns Codex cumulative totals into per-call rows and reads only appended l
   assert.equal(usage?.cwd, '/repo')
   assert.deepEqual(usage?.rows.map((row) => row.tokens), [{ input: 1000, cached: 800, cacheWrite: 0, output: 50 }])
   assert.equal(usage?.rows[0].effort, 'medium')
-  assert.deepEqual(usage?.turns, [Date.parse('2026-12-01T00:00:01Z')])
+  assert.deepEqual(usage?.turns, [{ at: Date.parse('2026-12-01T00:00:01Z'), model: 'gpt-6.2-sol' }])
 
   await fs.writeFile(
     file,
@@ -64,6 +64,6 @@ test('counts each Claude API message once and folds cache tokens into input', as
   assert.equal(read?.title, '리뷰')
   assert.deepEqual(read?.rows.map((row) => row.tokens), [{ input: 1010, cached: 900, cacheWrite: 100, output: 20 }])
   assert.equal(read?.rows[0].effort, 'high')
-  assert.deepEqual(read?.turns, [Date.parse('2026-11-30T23:59:00Z')], 'tool results and sidechain prompts are not turns')
+  assert.deepEqual(read?.turns, [{ at: Date.parse('2026-11-30T23:59:00Z'), model: 'claude-opus-5-5' }], 'tool results and sidechain prompts are not turns; the first answer names the model')
 })
 

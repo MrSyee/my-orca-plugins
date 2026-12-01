@@ -44,14 +44,20 @@ export function projectOf(cwd: string | null): string {
 
 const shares = (map: Map<string, ModelShare>): ModelShare[] => [...map.values()].sort((a, b) => b.usd - a.usd)
 
-function addShare(map: Map<string, ModelShare>, model: string, usd: number): void {
-  const entry = map.get(model) ?? { model, usd: 0, requests: 0 }
-  entry.usd += usd
-  entry.requests += 1
+const shareOf = (map: Map<string, ModelShare>, model: string): ModelShare => {
+  const entry = map.get(model) ?? { model, usd: 0, requests: 0, tokens: 0, turns: 0 }
   map.set(model, entry)
+  return entry
 }
 
-const countIn = (times: number[], start: number, end: number) => times.filter((at) => at >= start && at < end).length
+function addShare(map: Map<string, ModelShare>, model: string, usd: number, tokens: number): void {
+  const entry = shareOf(map, model)
+  entry.usd += usd
+  entry.requests += 1
+  entry.tokens += tokens
+}
+
+const tokensOf = (tokens: Tokens) => tokens.input + tokens.output
 
 export type Rollup = {
   /** agent:id of the top-level session a file belongs to; subagents fold into their parent. */
@@ -126,21 +132,32 @@ export function rollUp(files: FileUsage[], titles: Map<string, string>, override
           effort: latest.get(top)?.effort ?? null,
           usd: 0,
           byModel: [],
-          turns: countIn(topFile.turns ?? [], window.start, window.end),
+          turns: 0,
           requests: 0,
+          tokens: 0,
           total: sessionTotals.get(top) ?? 0,
           lastAt: 0,
           subagents: 0
         }
         session.usd += row.usd
         session.requests += 1
+        session.tokens += tokensOf(row.tokens)
         session.lastAt = Math.max(session.lastAt, row.at)
         sessions.set(top, session)
         const perModel = sessionModels.get(top) ?? new Map<string, ModelShare>()
-        addShare(perModel, row.model, row.usd)
+        addShare(perModel, row.model, row.usd, tokensOf(row.tokens))
         sessionModels.set(top, perModel)
       }
       if (touched && file.parent) subagents.set(top, (subagents.get(top) ?? 0) + 1)
+    }
+    // Turns are the user's prompts, so only the top-level session's own count.
+    for (const [top, session] of sessions) {
+      const perModel = sessionModels.get(top) ?? new Map<string, ModelShare>()
+      for (const turn of byKey.get(top)?.turns ?? []) {
+        if (turn.at < window.start || turn.at >= window.end) continue
+        session.turns += 1
+        shareOf(perModel, turn.model ?? session.model ?? '(모델 없음)').turns += 1
+      }
     }
     for (const [top, count] of subagents) {
       const session = sessions.get(top)
@@ -171,12 +188,12 @@ export function rollUp(files: FileUsage[], titles: Map<string, string>, override
         const entry = days[Math.floor((row.at - first) / 86_400_000)]
         entry.usd += row.usd
         entry.requests += 1
-        addShare(entry.models, row.model, row.usd)
+        addShare(entry.models, row.model, row.usd, tokensOf(row.tokens))
       }
       // Subagent prompts come from their parent, not the user.
       if (file.parent && byKey.has(file.agent + ':' + file.parent)) continue
-      for (const at of file.turns ?? []) {
-        if (at >= first && at < today.end) days[Math.floor((at - first) / 86_400_000)].turns += 1
+      for (const turn of file.turns ?? []) {
+        if (turn.at >= first && turn.at < today.end) days[Math.floor((turn.at - first) / 86_400_000)].turns += 1
       }
     }
     return days.map((entry) => ({ day: entry.day, usd: entry.usd, turns: entry.turns, requests: entry.requests, byModel: shares(entry.models) }))
