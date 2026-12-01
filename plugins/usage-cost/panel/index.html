@@ -23,7 +23,9 @@
       body { margin: 0; font: 13px/1.45 var(--font-sans, system-ui, sans-serif); color: var(--fg); background: var(--bg); }
       #app { display: flex; flex-direction: column; }
       button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
-      .body { flex: 1; padding: 10px 10px 4px; display: grid; gap: 10px; align-content: start; grid-template-columns: minmax(0, 1fr); }
+      button:disabled { opacity: .3; cursor: default; }
+      /* Orca draws a floating button over the panel's bottom-right corner; keep clear of it. */
+      .body { flex: 1; padding: 10px 10px 72px; display: grid; gap: 10px; align-content: start; grid-template-columns: minmax(0, 1fr); }
       header { display: flex; justify-content: space-between; align-items: center; }
       h1 { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; margin: 0; color: var(--muted-fg); }
       h2 { font-size: 11.5px; font-weight: 600; color: var(--muted-fg); margin: 0 0 6px; }
@@ -31,6 +33,10 @@
       .tabs { display: flex; gap: 4px; }
       .tabs button { padding: 4px 10px; border-radius: 999px; font-size: 12px; color: var(--muted-fg); }
       .tabs button[aria-pressed="true"] { background: color-mix(in srgb, var(--lavender) 45%, transparent); color: var(--fg); }
+      .tabs.main { border-bottom: 1px solid var(--line); gap: 0; }
+      .tabs.main button { flex: 1; text-align: center; border-radius: 0; padding: 6px 0; font-size: 12.5px; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+      .tabs.main button[aria-pressed="true"] { background: none; font-weight: 600; border-bottom-color: color-mix(in srgb, var(--lavender) 90%, var(--fg)); }
+      .tabs.small { margin-top: -2px; }
       .note { font-size: 12px; color: var(--muted-fg); margin: 0; }
       .alert { padding: 7px 10px; border-radius: 8px; font-size: 12.5px; background: color-mix(in srgb, var(--coral) 35%, transparent); border-left: 3px solid var(--coral); }
       .block { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px; min-width: 0; }
@@ -48,9 +54,10 @@
       .srow.mine { background: color-mix(in srgb, var(--lavender) 20%, transparent); }
       .sline, .mrow, .fline { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
       .sname, .mname { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .pname { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .project > .rows { margin-top: 6px; padding-left: 6px; border-left: 2px solid var(--line); }
+      .legend b { font-weight: 600; color: var(--fg); font-variant-numeric: tabular-nums; }
       .mname em { font-style: normal; font-size: 11px; color: var(--muted-fg); }
-      .meter { height: 5px; border-radius: 999px; background: var(--track); overflow: hidden; }
-      .fill { display: block; height: 100%; border-radius: 999px; }
       /* 100% stacked bar: segments share the full width by cost, 2px apart. */
       .stack { display: flex; gap: 2px; width: 100%; height: 10px; margin: 3px 0 2px; }
       .stack.empty { background: var(--track); border-radius: 3px; }
@@ -62,20 +69,25 @@
       .key .dot { width: 9px; height: 9px; border-radius: 2px; }
       .share { font-size: 11px; color: var(--muted-fg); margin-left: 4px; }
       .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; align-self: center; }
-      .daily-sum { margin-bottom: 2px; }
-      .chart { display: flex; gap: 3px; align-items: flex-end; height: 96px; margin: 10px 0 6px; padding-bottom: 16px; position: relative; }
-      .col { flex: 1 1 0; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; position: relative; }
-      .bar { display: flex; flex-direction: column-reverse; gap: 2px; min-height: 2px; border-radius: 4px 4px 2px 2px; overflow: hidden; background: var(--track); }
+      .daynav { display: flex; align-items: center; justify-content: space-between; margin: 8px 0 0; }
+      .nav { width: 26px; height: 22px; border-radius: 6px; border: 1px solid var(--line); text-align: center; font-size: 15px; line-height: 1; }
+      .range { font-size: 12px; color: var(--muted-fg); font-variant-numeric: tabular-nums; }
+      .chart { display: flex; gap: 8px; align-items: flex-end; height: 130px; margin: 8px 0 22px; position: relative; }
+      .col { flex: 1 1 0; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; position: relative; padding: 0 2px; border-radius: 6px; }
+      .col.picked { background: color-mix(in srgb, var(--lavender) 18%, transparent); }
+      .value { font-size: 10.5px; text-align: center; color: var(--muted-fg); white-space: nowrap; font-variant-numeric: tabular-nums; margin-bottom: 2px; }
+      .bar { display: flex; flex-direction: column-reverse; gap: 2px; min-height: 2px; max-height: calc(100% - 16px); border-radius: 4px 4px 2px 2px; overflow: hidden; background: var(--track); }
       .bar > span { display: block; flex: 1 1 0; min-height: 1px; }
-      .col.today .bar { outline: 1.5px solid color-mix(in srgb, var(--fg) 45%, transparent); outline-offset: 1px; }
-      .tick { position: absolute; bottom: -16px; left: 0; right: 0; text-align: center; font-size: 10.5px; color: var(--muted-fg); white-space: nowrap; }
-      .col.today .tick { color: var(--fg); font-weight: 600; }
-      .dlist { gap: 3px; }
+      .tick { position: absolute; bottom: -18px; left: 0; right: 0; text-align: center; font-size: 11px; color: var(--muted-fg); white-space: nowrap; }
+      .col.today .tick, .col.picked .tick { color: var(--fg); font-weight: 600; }
+      .donut-wrap { display: flex; align-items: center; gap: 14px; margin: 4px 0 8px; }
+      .donut { width: 96px; height: 96px; flex: none; }
+      .donut circle { fill: none; stroke-width: 6.5; }
+      .donut-track { stroke: var(--track); }
+      .donut-sum { min-width: 0; }
       .hue-idle { background: var(--track); }
       .link { font-size: 12px; color: var(--muted-fg); text-decoration: underline; text-underline-offset: 2px; margin-top: 6px; }
-      /* Orca draws a floating button over the panel's bottom-right corner; keep clear of it. */
-      footer { margin: 0 10px 64px; padding: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; display: grid; gap: 6px; min-width: 0; }
-      footer .stack { margin: 0; }
+      .today-card .legend { margin: 4px 0 2px; }
       .flabel { flex: 1; min-width: 0; font-weight: 600; }
       .hue-lavender { background: var(--lavender); } .hue-peach { background: var(--peach); }
       .hue-sky { background: var(--sky); } .hue-aqua { background: var(--aqua); }

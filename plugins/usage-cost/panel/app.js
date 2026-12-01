@@ -1,9 +1,21 @@
 // Cost panel glue: asks the worker for snapshots and redraws on change.
-import { render } from './render.js'
+import { dayWindow, render } from './render.js'
 
 const root = document.getElementById('app')
 let snapshot = null
-const ui = { allSessions: false, allDays: false, period: localStorage.getItem('period') || 'today' }
+const saved = (key, fallback) => {
+  try {
+    return localStorage.getItem(key) || fallback
+  } catch {
+    return fallback
+  }
+}
+const remember = (key, value) => {
+  try {
+    localStorage.setItem(key, value)
+  } catch {}
+}
+const ui = { tab: saved('tab', 'days'), period: saved('period', 'today'), dayEnd: null, day: null, openProjects: [] }
 
 function draw() {
   root.innerHTML = render(snapshot, ui)
@@ -22,18 +34,28 @@ async function load(name) {
 root.addEventListener('click', (event) => {
   const target = event.target.closest('button')
   if (!target) return
-  if (target.dataset.more !== undefined) {
-    ui.allSessions = true
+  if (target.dataset.tab) {
+    ui.tab = target.dataset.tab
+    remember('tab', ui.tab)
     draw()
-  } else if (target.dataset.days !== undefined) {
-    ui.allDays = true
+  } else if (target.dataset.shift) {
+    const days = snapshot?.days ?? []
+    const { end } = dayWindow(days, ui)
+    // Move a whole page of days; the window clamps at either end.
+    ui.dayEnd = end + Number(target.dataset.shift) * 5
+    ui.dayEnd = dayWindow(days, ui).end
+    ui.day = null
+    draw()
+  } else if (target.dataset.day) {
+    ui.day = target.dataset.day
+    draw()
+  } else if (target.dataset.project) {
+    ui.openProjects = [...ui.openProjects, target.dataset.project]
     draw()
   } else if (target.dataset.period) {
     ui.period = target.dataset.period
-    ui.allSessions = false
-    try {
-      localStorage.setItem('period', ui.period)
-    } catch {}
+    ui.openProjects = []
+    remember('period', ui.period)
     draw()
   } else if (target.dataset.refresh !== undefined) {
     void load('cost.refresh')

@@ -2,20 +2,28 @@
 
 export type Tokens = { input: number; cached: number; cacheWrite: number; output: number }
 
-export type ModelCost = { model: string; usd: number; tokens: Tokens; priced: boolean }
+/** requests: API calls made with the model. */
+export type ModelCost = { model: string; usd: number; tokens: Tokens; priced: boolean; requests: number }
+
+export type ModelShare = { model: string; usd: number; requests: number }
 
 export type SessionCost = {
   agent: 'codex' | 'claude'
   id: string
   title: string | null
   cwd: string | null
+  /** The project folder name, worktrees folded into their repository. */
+  project: string
   /** The model and reasoning effort of the session's latest call, e.g. gpt-6.2-sol · medium. */
   model: string | null
   effort: string | null
   /** Cost inside the period. */
   usd: number
   /** Cost inside the period per model, subagents included, largest first. */
-  byModel: { model: string; usd: number }[]
+  byModel: ModelShare[]
+  /** Inside the period: prompts the user sent, and API calls made (subagents included). */
+  turns: number
+  requests: number
   /** Cost of the whole session as far as it was read (the last 14 days of activity). */
   total: number
   lastAt: number
@@ -27,7 +35,7 @@ export type PeriodCost = { usd: number; byModel: ModelCost[]; sessions: SessionC
 export type PeriodKey = 'today' | 'week' | 'all'
 
 /** One local day, every session added together. */
-export type DayCost = { day: string; usd: number; byModel: { model: string; usd: number }[] }
+export type DayCost = { day: string; usd: number; turns: number; requests: number; byModel: ModelShare[] }
 
 export type CostSnapshot = {
   generatedAt: number

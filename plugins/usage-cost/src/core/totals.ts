@@ -1,5 +1,5 @@
 // Sums usage rows into per-period totals, per model and per top-level session.
-import type { DayCost, ModelCost, PeriodCost, SessionCost, Tokens } from '../protocol'
+import type { DayCost, ModelCost, ModelShare, PeriodCost, SessionCost, Tokens } from '../protocol'
 import { costOf, normalizeModel, priceOf, type Price } from './prices'
 import type { FileUsage } from './usage'
 
@@ -25,6 +25,33 @@ const add = (into: Tokens, from: Tokens) => {
   into.cacheWrite += from.cacheWrite
   into.output += from.output
 }
+
+/**
+ * The project a folder belongs to, worktrees folded into their repository:
+ * /repo/.worktrees/x, ~/.codex/worktrees/<id>/repo and ~/orca/workspaces/repo/<branch> all read as repo.
+ */
+export function projectOf(cwd: string | null): string {
+  if (!cwd) return '(폴더 없음)'
+  const parts = cwd.replace(/\/+$/, '').split('/')
+  const marker = parts.findIndex((part) => part === '.worktrees' || part === '.claude-worktrees')
+  if (marker > 0) return parts[marker - 1]
+  const codex = parts.findIndex((part, index) => part === 'worktrees' && parts[index - 1] === '.codex')
+  if (codex >= 0 && parts[codex + 2]) return parts[codex + 2]
+  const orca = parts.findIndex((part, index) => part === 'workspaces' && parts[index - 1] === 'orca')
+  if (orca >= 0 && parts[orca + 1]) return parts[orca + 1]
+  return parts.at(-1) || cwd
+}
+
+const shares = (map: Map<string, ModelShare>): ModelShare[] => [...map.values()].sort((a, b) => b.usd - a.usd)
+
+function addShare(map: Map<string, ModelShare>, model: string, usd: number): void {
+  const entry = map.get(model) ?? { model, usd: 0, requests: 0 }
+  entry.usd += usd
+  entry.requests += 1
+  map.set(model, entry)
+}
+
+const countIn = (times: number[], start: number, end: number) => times.filter((at) => at >= start && at < end).length
 
 export type Rollup = {
   /** agent:id of the top-level session a file belongs to; subagents fold into their parent. */
@@ -74,7 +101,7 @@ export function rollUp(files: FileUsage[], titles: Map<string, string>, override
   function period(window: Window): PeriodCost {
     const models = new Map<string, ModelCost>()
     const sessions = new Map<string, SessionCost>()
-    const sessionModels = new Map<string, Map<string, number>>()
+    const sessionModels = new Map<string, Map<string, ModelShare>>()
     const subagents = new Map<string, number>()
     let usd = 0
     for (const { file, top, rows } of priced) {
@@ -84,8 +111,9 @@ export function rollUp(files: FileUsage[], titles: Map<string, string>, override
         if (row.at < window.start || row.at >= window.end) continue
         touched = true
         usd += row.usd
-        const model = models.get(row.model) ?? { model: row.model, usd: 0, tokens: { input: 0, cached: 0, cacheWrite: 0, output: 0 }, priced: row.priced }
+        const model = models.get(row.model) ?? { model: row.model, usd: 0, tokens: { input: 0, cached: 0, cacheWrite: 0, output: 0 }, priced: row.priced, requests: 0 }
         model.usd += row.usd
+        model.requests += 1
         add(model.tokens, row.tokens)
         models.set(row.model, model)
         const session = sessions.get(top) ?? {
@@ -93,19 +121,23 @@ export function rollUp(files: FileUsage[], titles: Map<string, string>, override
           id: topFile.id,
           title: titles.get(topFile.id) ?? topFile.title,
           cwd: topFile.cwd,
+          project: projectOf(topFile.cwd),
           model: latest.get(top)?.model ?? null,
           effort: latest.get(top)?.effort ?? null,
           usd: 0,
           byModel: [],
+          turns: countIn(topFile.turns ?? [], window.start, window.end),
+          requests: 0,
           total: sessionTotals.get(top) ?? 0,
           lastAt: 0,
           subagents: 0
         }
         session.usd += row.usd
+        session.requests += 1
         session.lastAt = Math.max(session.lastAt, row.at)
         sessions.set(top, session)
-        const perModel = sessionModels.get(top) ?? new Map<string, number>()
-        perModel.set(row.model, (perModel.get(row.model) ?? 0) + row.usd)
+        const perModel = sessionModels.get(top) ?? new Map<string, ModelShare>()
+        addShare(perModel, row.model, row.usd)
         sessionModels.set(top, perModel)
       }
       if (touched && file.parent) subagents.set(top, (subagents.get(top) ?? 0) + 1)
@@ -116,7 +148,7 @@ export function rollUp(files: FileUsage[], titles: Map<string, string>, override
     }
     for (const [top, perModel] of sessionModels) {
       const session = sessions.get(top)
-      if (session) session.byModel = [...perModel].map(([model, usd]) => ({ model, usd })).sort((a, b) => b.usd - a.usd)
+      if (session) session.byModel = shares(perModel)
     }
     return {
       usd,
@@ -127,25 +159,27 @@ export function rollUp(files: FileUsage[], titles: Map<string, string>, override
 
   function daily(today: Day, count: number): DayCost[] {
     const first = today.start - (count - 1) * 86_400_000
-    const days: { day: string; usd: number; models: Map<string, number> }[] = []
+    const days: { day: string; usd: number; turns: number; requests: number; models: Map<string, ModelShare> }[] = []
     for (let index = 0; index < count; index++) {
       // Day keys count back from today's local date.
       const label = new Date(Date.parse(today.key + 'T00:00:00Z') - (count - 1 - index) * 86_400_000).toISOString().slice(0, 10)
-      days.push({ day: label, usd: 0, models: new Map() })
+      days.push({ day: label, usd: 0, turns: 0, requests: 0, models: new Map() })
     }
-    for (const { rows } of priced) {
+    for (const { file, rows } of priced) {
       for (const row of rows) {
         if (row.at < first || row.at >= today.end) continue
         const entry = days[Math.floor((row.at - first) / 86_400_000)]
         entry.usd += row.usd
-        entry.models.set(row.model, (entry.models.get(row.model) ?? 0) + row.usd)
+        entry.requests += 1
+        addShare(entry.models, row.model, row.usd)
+      }
+      // Subagent prompts come from their parent, not the user.
+      if (file.parent && byKey.has(file.agent + ':' + file.parent)) continue
+      for (const at of file.turns ?? []) {
+        if (at >= first && at < today.end) days[Math.floor((at - first) / 86_400_000)].turns += 1
       }
     }
-    return days.map((entry) => ({
-      day: entry.day,
-      usd: entry.usd,
-      byModel: [...entry.models].map(([model, usd]) => ({ model, usd })).sort((a, b) => b.usd - a.usd)
-    }))
+    return days.map((entry) => ({ day: entry.day, usd: entry.usd, turns: entry.turns, requests: entry.requests, byModel: shares(entry.models) }))
   }
 
   return { topOf, sessionTotals, unpriced: [...unpriced].sort(), period, daily }

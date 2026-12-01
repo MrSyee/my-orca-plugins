@@ -15,6 +15,8 @@ export type FileUsage = {
   cwd: string | null
   title: string | null
   rows: UsageRow[]
+  /** When the user started each conversation turn (one prompt and the work it triggered). */
+  turns: number[]
 }
 
 type Cursor = {
@@ -59,6 +61,11 @@ function codexLine(cursor: Cursor, record: Record<string, unknown>): void {
     cursor.effort = asString(payload.effort) ?? asString(payload.reasoning_effort) ?? cursor.effort
     return
   }
+  if (record.type === 'event_msg' && payload.type === 'task_started') {
+    const at = timeOf(record)
+    if (at) cursor.usage.turns.push(at)
+    return
+  }
   if (record.type !== 'event_msg' || payload.type !== 'token_count') return
   const info = asRecord(payload.info)
   const total = codexTotals(info?.total_token_usage)
@@ -96,6 +103,15 @@ function claudeLine(cursor: Cursor, record: Record<string, unknown>): void {
     cursor.effort = asString(asRecord(params?.output_config)?.effort) ?? cursor.effort
     return
   }
+  if (record.type === 'user') {
+    // A typed prompt, not a tool result fed back or a subagent's own prompt.
+    if (record.isSidechain === true || record.isMeta === true) return
+    const content = asRecord(record.message)?.content
+    const typed = typeof content === 'string' || (Array.isArray(content) && content.some((block) => asRecord(block)?.type === 'text'))
+    const at = timeOf(record)
+    if (typed && at) cursor.usage.turns.push(at)
+    return
+  }
   if (record.type !== 'assistant') return
   const message = asRecord(record.message)
   const usage = asRecord(message?.usage)
@@ -129,7 +145,7 @@ export async function readUsage(file: string, agent: 'codex' | 'claude'): Promis
     cursor = {
       size: 0,
       offset: 0,
-      usage: { agent, id: claudeId, parent: null, cwd: null, title: null, rows: [] },
+      usage: { agent, id: claudeId, parent: null, cwd: null, title: null, rows: [], turns: [] },
       last: { ...ZERO },
       model: null,
       effort: null,
