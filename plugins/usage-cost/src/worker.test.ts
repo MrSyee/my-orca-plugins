@@ -69,6 +69,11 @@ test('falls back to the newest session in the workspace and fetches the rate onc
   assert.equal(fetched(), 1, 'the rate is fetched once and then kept')
   const bar = host.callsOf('statusBar.update').at(-1) as { text?: string }
   assert.equal(bar.text, '이 세션 $2.00 · ₩2,800')
+  const day = await worker.request('cost.day', { day: snapshot.day })
+  assert.ok(Math.abs(day.usd - 2) < 1e-9, 'a picked day sums the sessions of that day')
+  assert.equal(day.sessions[0]?.id, A)
+  assert.equal((await worker.request('cost.day', { day: '2000-01-01' })).sessions.length, 0)
+  await assert.rejects(worker.request('cost.day', { day: 'yesterday' }))
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
 })

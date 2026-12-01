@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { countsOf, daily, figure, dayWindow, donut, escape, hueOf, krw, legend, modelBar, nameOf, render, runOf, usd } from './render.js'
+import { calendar, countsOf, daily, figure, dayWindow, donut, escape, hueOf, krw, legend, modelBar, nameOf, render, runOf, usd } from './render.js'
 
 const NOW = Date.parse('2026-12-01T05:00:00Z')
 const tokens = { input: 1000, cached: 800, cacheWrite: 0, output: 50 }
@@ -156,4 +156,27 @@ test('switches the session bars between cost, tokens and turns', () => {
   assert.ok(turns.includes('<span class="amount">4</span><span class="won">대화</span>'))
   assert.ok(turns.includes('gpt-6.2-sol 대화 3 (75.0%)'))
   assert.ok(turns.includes('처음 답한 모델로'))
+})
+
+test('날짜별 picks one day from a calendar and lists that day’s sessions', () => {
+  const html = render(snapshot, { tab: 'sessions', period: 'date' }, NOW)
+  assert.ok(html.includes('data-period="date" aria-pressed="true">날짜별'))
+  assert.ok(html.includes('캘린더에서 날짜를 골라 주세요.'))
+  const cal = calendar(snapshot, { date: '2026-11-30' })
+  assert.ok(cal.includes('2026년 11월'), "the picked day's month")
+  assert.ok(cal.includes('data-date="2026-11-30" aria-pressed="true"'))
+  assert.ok(cal.includes('class="cday picked used" data-date="2026-11-30"'), 'days with use carry a dot')
+  assert.ok(cal.includes('data-date="2026-11-22" aria-pressed="false" title="읽어 둔 범위(최근 14일) 밖이에요" disabled'), 'days before the read range are disabled')
+  assert.ok(cal.includes('data-month="2026-12" aria-label="다음 달">'), 'December holds today')
+  assert.ok(cal.includes('data-month="2026-10" aria-label="이전 달" disabled'))
+  assert.ok(calendar(snapshot, { month: '2026-12' }).includes('data-date="2026-12-02" aria-pressed="false" title="읽어 둔 범위(최근 14일) 밖이에요" disabled'), 'the future is disabled')
+
+  const loading = render(snapshot, { tab: 'sessions', period: 'date', date: '2026-11-30' }, NOW)
+  assert.ok(loading.includes('11/30 (월) 기록을 불러오는 중'))
+  const day = { usd: 80, byModel: models, sessions: [session('z', 80, 90, { title: '11월 30일 작업', project: 'repo' })] }
+  const loaded = render(snapshot, { tab: 'sessions', period: 'date', date: '2026-11-30', dayCost: { day: '2026-11-30', period: day } }, NOW)
+  assert.ok(loaded.includes('11월 30일 작업'))
+  assert.ok(loaded.includes('<span class="flabel">11/30 (월)</span><span class="amount">$80.0</span>'))
+  const stale = render(snapshot, { tab: 'sessions', period: 'date', date: '2026-11-29', dayCost: { day: '2026-11-30', period: day } }, NOW)
+  assert.ok(!stale.includes('11월 30일 작업'), 'an answer for another day is not shown')
 })

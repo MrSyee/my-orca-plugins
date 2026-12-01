@@ -8,7 +8,7 @@ import { asString, parseJson } from './shared/json'
 import * as fs from 'node:fs/promises'
 import { money } from './core/format'
 import { fetchJson, isFresh, parseRate, RATE_URL, storedRate, type Fetcher, type Rate } from './core/rate'
-import { dayOf, lastDays, rollUp } from './core/totals'
+import { dayAt, dayOf, lastDays, rollUp, type Rollup } from './core/totals'
 import { readUsage, type FileUsage } from './core/usage'
 import type { CostSnapshot, PeriodCost, SessionCost } from './protocol'
 
@@ -68,6 +68,8 @@ export function createCostMonitor(orca: OrcaWorkerApi, options: MonitorOptions =
   let timer: ReturnType<typeof setTimeout> | null = null
   let stopped = false
   let running: Promise<CostSnapshot> | null = null
+  /** The last read, so a picked day is summed without reading the files again. */
+  let lastRollup: Rollup | null = null
 
   async function ensureRate(now: number): Promise<void> {
     if (!rate) rate = storedRate(await orca.storage.get(RATE_KEY))
@@ -148,6 +150,7 @@ export function createCostMonitor(orca: OrcaWorkerApi, options: MonitorOptions =
       return { generatedAt: now, day: day.key, workspace, current: null, periods: { today: empty, week: empty, all: empty }, days: [], rate, unpriced: [], error: '세션 기록을 읽지 못했어요: ' + messageOf(error) }
     }
     const rollup = rollUp(usages, await codexTitles(roots.codexHome))
+    lastRollup = rollup
     const periods = {
       today: rollup.period(day),
       week: rollup.period(lastDays(day, 7)),
@@ -235,6 +238,12 @@ export function createCostMonitor(orca: OrcaWorkerApi, options: MonitorOptions =
   const disposables = [
     orca.panels.handle('cost.snapshot', async () => last ?? (await refresh())),
     orca.panels.handle('cost.refresh', async () => refresh()),
+    orca.panels.handle('cost.day', async (input) => {
+      const key = typeof input?.day === 'string' ? input.day : ''
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || Number.isNaN(Date.parse(key))) throw Object.assign(new Error('day must be YYYY-MM-DD'), { code: 'invalid_params' })
+      if (!lastRollup) await refresh()
+      return lastRollup ? lastRollup.period(dayAt(key, offsetHours)) : { usd: 0, byModel: [], sessions: [] }
+    }),
     orca.commands.register('cost.toggle', async () => {
       await orca.host.call('commands.run', { action: 'sidebar.right.toggle' })
     })

@@ -59,6 +59,8 @@ declare module 'orca' {
   interface PluginRequests {
     'cost.snapshot': { output: CostSnapshot }
     'cost.refresh': { output: CostSnapshot }
+    /** One local day (YYYY-MM-DD) inside the read range, every session in it. */
+    'cost.day': { input: { day: string }; output: PeriodCost }
   }
   interface PluginPanelEvents {
     'cost.changed': CostSnapshot

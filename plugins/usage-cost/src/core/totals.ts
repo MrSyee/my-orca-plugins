@@ -14,6 +14,12 @@ export function dayOf(now: number, offsetHours: number): Day {
   return { key, start, end: start + 86_400_000 }
 }
 
+/** The local calendar day with the given key (YYYY-MM-DD), for a UTC offset in hours. */
+export function dayAt(key: string, offsetHours: number): Day {
+  const start = Date.parse(key + 'T00:00:00Z') - offsetHours * 3_600_000
+  return { key, start, end: start + 86_400_000 }
+}
+
 /** The days days ending with today, as one window. */
 export function lastDays(day: Day, days: number): Window {
   return { start: day.start - (days - 1) * 86_400_000, end: day.end }

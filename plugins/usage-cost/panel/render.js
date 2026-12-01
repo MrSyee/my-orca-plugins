@@ -5,7 +5,8 @@ const HUES = ['sky', 'lavender', 'mint', 'peach', 'pink', 'aqua', 'sage', 'coral
 export const PERIODS = [
   ['today', '오늘'],
   ['week', '7일'],
-  ['all', '최근 14일']
+  ['all', '최근 14일'],
+  ['date', '날짜별']
 ]
 
 export function escape(value) {
@@ -269,6 +270,38 @@ function periodTabs(key) {
   return '<nav class="tabs small" aria-label="기간">' + PERIODS.map(([name, text]) => '<button data-period="' + name + '" aria-pressed="' + (name === key) + '">' + text + '</button>').join('') + '</nav>'
 }
 
+/**
+ * A month calendar for picking one day. Days outside what was read are disabled; days with use get
+ * a dot. ui.month (YYYY-MM) is the month shown, else the picked day's, else today's.
+ */
+export function calendar(snapshot, ui) {
+  const days = snapshot.days ?? []
+  const used = new Map(days.map((entry) => [entry.day, entry.usd]))
+  const first = days[0]?.day ?? snapshot.day
+  const month = /^\d{4}-\d{2}$/.test(ui.month ?? '') ? ui.month : (ui.date ?? snapshot.day).slice(0, 7)
+  const [year, mon] = month.split('-').map(Number)
+  const start = new Date(Date.UTC(year, mon - 1, 1))
+  const count = new Date(Date.UTC(year, mon, 0)).getUTCDate()
+  const shift = (delta) => new Date(Date.UTC(year, mon - 1 + delta, 1)).toISOString().slice(0, 7)
+  const canBack = shift(-1) >= first.slice(0, 7)
+  const canNext = shift(1) <= snapshot.day.slice(0, 7)
+  let html = '<section class="block calendar"><div class="calhead">'
+  html += '<button class="nav" data-month="' + shift(-1) + '" aria-label="이전 달"' + (canBack ? '' : ' disabled') + '>‹</button>'
+  html += '<span class="range">' + year + '년 ' + mon + '월</span>'
+  html += '<button class="nav" data-month="' + shift(1) + '" aria-label="다음 달"' + (canNext ? '' : ' disabled') + '>›</button></div>'
+  html += '<div class="calgrid" role="grid">' + WEEKDAYS.map((name) => '<span class="wd">' + name + '</span>').join('')
+  for (let blank = 0; blank < start.getUTCDay(); blank++) html += '<span></span>'
+  for (let date = 1; date <= count; date++) {
+    const key = month + '-' + String(date).padStart(2, '0')
+    const inRange = key >= first && key <= snapshot.day
+    const spent = used.get(key) ?? 0
+    const classes = ['cday', key === ui.date ? 'picked' : '', key === snapshot.day ? 'today' : '', spent > 0 ? 'used' : ''].filter(Boolean).join(' ')
+    const tip = inRange ? dayLabel(key) + ' ' + usd(spent) : '읽어 둔 범위(최근 14일) 밖이에요'
+    html += '<button class="' + classes + '" data-date="' + key + '" aria-pressed="' + (key === ui.date) + '" title="' + escape(tip) + '"' + (inRange ? '' : ' disabled') + '>' + date + '</button>'
+  }
+  return html + '</div></section>'
+}
+
 function switcher(label, data, current) {
   return '<span class="switch"><span class="switch-label">' + label + '</span><nav class="segmented" aria-label="' + label + '">' + MEASURES.map(([key, text]) => '<button data-' + data + '="' + key + '" aria-pressed="' + (key === current) + '">' + text + '</button>').join('') + '</nav></span>'
 }
@@ -363,14 +396,17 @@ export const TABS = [
   ['models', '모델별']
 ]
 
-/** ui: { tab, period, dayEnd, day, openProjects } */
+/** ui: { tab, period, date, month, dayCost, measure, sort, dayEnd, day, openProjects } */
 export function render(snapshot, ui, now = Date.now()) {
   // A worker from an older version may still answer with another shape while Orca reloads it.
   if (!snapshot || !snapshot.periods) return '<main class="body"><p class="note">불러오는 중…</p></main>'
   const tab = TABS.some(([name]) => name === ui.tab) ? ui.tab : 'days'
   const key = PERIODS.some(([name]) => name === ui.period) ? ui.period : 'today'
-  const period = snapshot.periods[key]
-  const label = PERIODS.find(([name]) => name === key)[1]
+  // A picked day is fetched from the worker into ui.dayCost; until then the panel says it is loading.
+  const dated = key === 'date' && ui.date && ui.dayCost?.day === ui.date ? ui.dayCost.period : null
+  const empty = { usd: 0, byModel: [], sessions: [] }
+  const period = key === 'date' ? dated ?? empty : snapshot.periods[key]
+  const label = key === 'date' ? (ui.date ? dayName(ui.date, snapshot.day) : '고른 날짜에') : PERIODS.find(([name]) => name === key)[1]
   const hues = hueOf(snapshot.periods.all.byModel)
   let body = '<header><h1>Usage Cost</h1><button class="ghost" data-refresh>새로고침</button></header>'
   if (snapshot.error) body += '<div class="alert">' + escape(snapshot.error) + '</div>'
@@ -381,7 +417,13 @@ export function render(snapshot, ui, now = Date.now()) {
   else {
     body += '<div class="toolbar">' + periodTabs(key) + '</div>'
     if (tab === 'sessions') body += '<div class="toolbar switches">' + switcher('표시', 'measure', measureOf(ui.measure)) + switcher('정렬', 'sort', measureOf(ui.sort)) + '</div>'
-    if (!period.sessions.length) body += '<p class="note">' + label + ' 기록된 사용량이 없어요.</p>'
+    if (key === 'date') {
+      body += calendar(snapshot, ui)
+      if (ui.date && !dated) body += '<p class="note">' + escape(label) + ' 기록을 불러오는 중…</p>'
+      else if (!ui.date) body += '<p class="note">캘린더에서 날짜를 골라 주세요.</p>'
+      else if (dated) body += '<div class="fline picked-day"><span class="flabel">' + escape(label) + '</span>' + amount(dated.usd, snapshot.rate?.krw, false) + '</div>'
+    }
+    if (!period.sessions.length && (key !== 'date' || dated)) body += '<p class="note">' + escape(label) + ' 기록된 사용량이 없어요.</p>'
     body += tab === 'sessions' ? sessions(snapshot, period, hues, ui, now) : models(snapshot, period, hues)
   }
   if (snapshot.unpriced.length) body += '<p class="note">단가가 없어 0으로 센 모델: ' + escape(snapshot.unpriced.join(', ')) + '</p>'

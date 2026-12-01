@@ -15,13 +15,26 @@ const remember = (key, value) => {
     localStorage.setItem(key, value)
   } catch {}
 }
-const ui = { tab: saved('tab', 'days'), period: saved('period', 'today'), measure: saved('measure', 'usd'), sort: saved('sort', 'usd'), dayEnd: null, day: null, openProjects: [] }
+const ui = { tab: saved('tab', 'days'), period: saved('period', 'today'), date: null, month: null, dayCost: null, measure: saved('measure', 'usd'), sort: saved('sort', 'usd'), dayEnd: null, day: null, openProjects: [] }
 
 let hovered = ''
 
 function draw() {
   root.innerHTML = render(snapshot, ui)
   showDetail(hovered)
+}
+
+/** Asks the worker for one day's sessions; a later pick wins over a slower earlier answer. */
+async function loadDay(day) {
+  try {
+    const period = await orca.plugin.request('cost.day', { day })
+    if (ui.date === day) {
+      ui.dayCost = { day, period }
+      draw()
+    }
+  } catch (error) {
+    if (ui.date === day) root.insertAdjacentHTML('afterbegin', '<div class="alert">' + String(error?.message ?? error) + '</div>')
+  }
 }
 
 async function load(name) {
@@ -32,6 +45,7 @@ async function load(name) {
     return
   }
   draw()
+  pickDefaultDate()
 }
 
 root.addEventListener('click', (event) => {
@@ -40,6 +54,14 @@ root.addEventListener('click', (event) => {
   if (target.dataset.tab) {
     ui.tab = target.dataset.tab
     remember('tab', ui.tab)
+    draw()
+  } else if (target.dataset.date) {
+    ui.date = target.dataset.date
+    ui.openProjects = []
+    draw()
+    void loadDay(ui.date)
+  } else if (target.dataset.month) {
+    ui.month = target.dataset.month
     draw()
   } else if (target.dataset.measure) {
     ui.measure = target.dataset.measure
@@ -68,6 +90,7 @@ root.addEventListener('click', (event) => {
     ui.openProjects = []
     remember('period', ui.period)
     draw()
+    pickDefaultDate()
   } else if (target.dataset.refresh !== undefined) {
     void load('cost.refresh')
   }
@@ -96,7 +119,17 @@ root.addEventListener('mouseout', (event) => {
 orca.plugin.on('cost.changed', (next) => {
   snapshot = next
   draw()
+  // A picked day that is still going on (today) keeps up with new usage.
+  if (ui.period === 'date' && ui.date === snapshot.day) void loadDay(ui.date)
 })
+
+/** 날짜별 opens on today until another day is picked. */
+function pickDefaultDate() {
+  if (ui.period !== 'date' || ui.date || !snapshot?.day) return
+  ui.date = snapshot.day
+  draw()
+  void loadDay(ui.date)
+}
 setInterval(draw, 30_000)
 draw()
 void load('cost.snapshot')
