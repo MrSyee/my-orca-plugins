@@ -262,8 +262,8 @@ function periodTabs(key) {
   return '<nav class="tabs small" aria-label="기간">' + PERIODS.map(([name, text]) => '<button data-period="' + name + '" aria-pressed="' + (name === key) + '">' + text + '</button>').join('') + '</nav>'
 }
 
-function measureSwitch(measure) {
-  return '<nav class="segmented" aria-label="집계 단위">' + MEASURES.map(([key, text]) => '<button data-measure="' + key + '" aria-pressed="' + (key === measure) + '">' + text + '</button>').join('') + '</nav>'
+function switcher(label, data, current) {
+  return '<span class="switch"><span class="switch-label">' + label + '</span><nav class="segmented" aria-label="' + label + '">' + MEASURES.map(([key, text]) => '<button data-' + data + '="' + key + '" aria-pressed="' + (key === current) + '">' + text + '</button>').join('') + '</nav></span>'
 }
 
 const PER_PROJECT = 3
@@ -283,6 +283,9 @@ export function sessions(snapshot, period, hues, ui, now) {
   const rate = snapshot.rate?.krw
   const measure = measureOf(ui.measure)
   const valueOf = (item) => item[measure] ?? 0
+  // Order stays put while the measure changes, so rows can be compared; it changes only with ui.sort.
+  const sort = measureOf(ui.sort)
+  const rank = (a, b) => (b[sort] ?? 0) - (a[sort] ?? 0) || b.usd - a.usd
   const groups = new Map()
   for (const session of list) {
     const name = session.project ?? '(폴더 없음)'
@@ -302,13 +305,13 @@ export function sessions(snapshot, period, hues, ui, now) {
   const used = snapshot.periods.all.byModel.filter((model) => list.some((session) => (session.byModel ?? []).some((part) => part.model === model.model && (part[measure] ?? 0) > 0)))
   html += legend(used, hues)
   if (measure === 'turns') html += '<p class="note">대화는 그 대화에서 처음 답한 모델로 세요. 서브에이전트에게 준 지시는 대화로 세지 않아요.</p>'
-  for (const group of [...groups.values()].sort((a, b) => valueOf(b) - valueOf(a) || b.usd - a.usd)) {
+  for (const group of [...groups.values()].sort(rank)) {
     const models = [...group.models.values()].sort((a, b) => valueOf(b) - valueOf(a))
     html += '<section class="block project"><div class="sline"><span class="pname">' + escape(group.name) + '</span>' + headline(valueOf(group), measure, rate) + '</div>'
     html += modelBar(models, valueOf(group), hues, group.name + ' 모델별 ' + unit + ' 비율', measure)
     const counts = measure === 'usd' ? countsOf(group) : [usd(group.usd), measure === 'turns' ? compact(group.tokens) + ' 토큰' : countsOf(group)].join(' · ')
     html += '<div class="meta">세션 ' + group.sessions.length + ' · ' + escape(counts) + '</div><div class="rows">'
-    const ordered = [...group.sessions].sort((a, b) => valueOf(b) - valueOf(a) || b.usd - a.usd)
+    const ordered = [...group.sessions].sort(rank)
     const shown = open.has(group.name) ? ordered : ordered.slice(0, PER_PROJECT)
     for (const session of shown) {
       const mine = snapshot.current && snapshot.current.agent === session.agent && snapshot.current.id === session.id
@@ -369,7 +372,8 @@ export function render(snapshot, ui, now = Date.now()) {
   body += '<nav class="tabs main" aria-label="보기">' + TABS.map(([name, text]) => '<button data-tab="' + name + '" aria-pressed="' + (name === tab) + '">' + text + '</button>').join('') + '</nav>'
   if (tab === 'days') body += daily(snapshot, hues, ui)
   else {
-    body += '<div class="toolbar">' + periodTabs(key) + (tab === 'sessions' ? measureSwitch(measureOf(ui.measure)) : '') + '</div>'
+    body += '<div class="toolbar">' + periodTabs(key) + '</div>'
+    if (tab === 'sessions') body += '<div class="toolbar switches">' + switcher('표시', 'measure', measureOf(ui.measure)) + switcher('정렬', 'sort', measureOf(ui.sort)) + '</div>'
     if (!period.sessions.length) body += '<p class="note">' + label + ' 기록된 사용량이 없어요.</p>'
     body += tab === 'sessions' ? sessions(snapshot, period, hues, ui, now) : models(snapshot, period, hues)
   }

@@ -138,7 +138,11 @@ test('switches the session bars between cost, tokens and turns', () => {
   assert.ok(!render(snapshot, { tab: 'models', period: 'today' }, NOW).includes('data-measure'), 'only the session tab switches')
 
   const tokens = render(snapshot, { tab: 'sessions', period: 'today', measure: 'tokens' }, NOW)
-  assert.ok(tokens.indexOf('<span class="pname">repo</span>') < tokens.indexOf('<span class="pname">misc</span>'), 'repo has more tokens than misc')
+  assert.ok(tokens.indexOf('<span class="pname">misc</span>') < tokens.indexOf('<span class="pname">repo</span>'), 'still in cost order while showing tokens')
+  assert.ok(tokens.includes('data-sort="usd" aria-pressed="true"'))
+  const byTokens = render(snapshot, { tab: 'sessions', period: 'today', measure: 'usd', sort: 'tokens' }, NOW)
+  assert.ok(byTokens.indexOf('<span class="pname">repo</span>') < byTokens.indexOf('<span class="pname">misc</span>'), 'repo has more tokens than misc')
+  assert.ok(byTokens.includes('<span class="amount">$3.20</span>'), 'sorting by tokens still shows cost')
   assert.ok(tokens.includes('<span class="amount">3.0M</span><span class="won">토큰</span>'))
   assert.ok(tokens.includes('gpt-6.2-sol 2.0M 토큰 (66.7%)'), 'segments follow token shares')
   assert.ok(tokens.includes('$3.20 · 대화 4 · 요청 25'), 'cost moves into the detail line')

@@ -15,7 +15,7 @@ const remember = (key, value) => {
     localStorage.setItem(key, value)
   } catch {}
 }
-const ui = { tab: saved('tab', 'days'), period: saved('period', 'today'), measure: saved('measure', 'usd'), dayEnd: null, day: null, openProjects: [] }
+const ui = { tab: saved('tab', 'days'), period: saved('period', 'today'), measure: saved('measure', 'usd'), sort: saved('sort', 'usd'), dayEnd: null, day: null, openProjects: [] }
 
 function draw() {
   root.innerHTML = render(snapshot, ui)
@@ -41,6 +41,10 @@ root.addEventListener('click', (event) => {
   } else if (target.dataset.measure) {
     ui.measure = target.dataset.measure
     remember('measure', ui.measure)
+    draw()
+  } else if (target.dataset.sort) {
+    ui.sort = target.dataset.sort
+    remember('sort', ui.sort)
     draw()
   } else if (target.dataset.shift) {
     const days = snapshot?.days ?? []
