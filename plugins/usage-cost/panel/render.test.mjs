@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { escape, hueOf, krw, nameOf, render, usd } from './render.js'
+import { daily, escape, hueOf, krw, nameOf, render, usd } from './render.js'
 
 const NOW = Date.parse('2026-12-01T05:00:00Z')
 const tokens = { input: 1000, cached: 800, cacheWrite: 0, output: 50 }
@@ -21,6 +21,11 @@ const snapshot = {
   current: { ...today.sessions[0], usd: 12.5, today: 3.2, how: 'terminal' },
   periods: { today, week: { usd: 90, byModel: models, sessions: [session('a', 9, 12.5)] }, all: { usd: 120, byModel: models, sessions: [session('a', 12.5, 12.5)] } },
   rate: { krw: 1400, source: 'open.er-api.com', fetchedAt: NOW },
+  days: [
+    { day: '2026-11-29', usd: 0, byModel: [] },
+    { day: '2026-11-30', usd: 80, byModel: [{ model: 'claude-opus-5.5', usd: 60 }, { model: 'gpt-6.2-sol', usd: 20 }] },
+    { day: '2026-12-01', usd: 40, byModel: [{ model: 'claude-opus-5.5', usd: 40 }] }
+  ],
   unpriced: ['mystery'],
   error: null
 }
@@ -58,6 +63,20 @@ test('keeps one hue per model across periods', () => {
   const hues = hueOf(snapshot.periods.all.byModel)
   assert.equal(hues['claude-opus-5.5'], 'sky')
   assert.equal(hues['gpt-6.2-sol'], 'mint')
+})
+
+test('adds every session per day with a chart and a newest-first list', () => {
+  const html = daily(snapshot, hueOf(snapshot.periods.all.byModel), {})
+  assert.ok(html.includes('최근 3일'))
+  assert.ok(html.includes('$120'), 'three-day total')
+  assert.ok(html.includes('하루 평균 $60.0 (사용한 2일 기준)'))
+  assert.ok(html.includes('style="height:100.0%"'), 'the biggest day fills the chart')
+  assert.ok(html.includes('style="height:50.0%"'))
+  assert.ok(html.includes('hue-sky" style="flex-basis:75.00%'), 'Opus share of 11/30')
+  assert.ok(html.indexOf('오늘</span>') < html.indexOf('11/30 (월)'), 'today first in the list')
+  assert.ok(!html.includes('11/29 ('), 'days without use stay out of the list')
+  const page = render(snapshot, { period: 'today' }, NOW)
+  assert.ok(page.indexOf('날짜별 · 전체 세션 합계') < page.indexOf('aria-label="기간"'), 'daily totals come before the session tabs')
 })
 
 test('explains a fallback session, an empty period and a missing workspace', () => {

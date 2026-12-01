@@ -17,6 +17,7 @@ const STATUS_ITEM = 'cost'
 const RATE_KEY = 'rate'
 /** The status bar shows the current session's all-time cost, so sessions touched in this window are read whole. */
 const RECENT_MS = 14 * 86_400_000
+const DAILY_DAYS = 14
 /** An Orca terminal session idle longer than this yields to a busier session in the same folder. */
 const TERMINAL_STALE_MS = 30 * 60_000
 
@@ -144,7 +145,7 @@ export function createCostMonitor(orca: OrcaWorkerApi, options: MonitorOptions =
       usages = await readAll(now)
     } catch (error) {
       const empty: PeriodCost = { usd: 0, byModel: [], sessions: [] }
-      return { generatedAt: now, day: day.key, workspace, current: null, periods: { today: empty, week: empty, all: empty }, rate, unpriced: [], error: '세션 기록을 읽지 못했어요: ' + messageOf(error) }
+      return { generatedAt: now, day: day.key, workspace, current: null, periods: { today: empty, week: empty, all: empty }, days: [], rate, unpriced: [], error: '세션 기록을 읽지 못했어요: ' + messageOf(error) }
     }
     const rollup = rollUp(usages, await codexTitles(roots.codexHome))
     const periods = {
@@ -181,7 +182,7 @@ export function createCostMonitor(orca: OrcaWorkerApi, options: MonitorOptions =
         current = { ...pick.session, usd: pick.session.total, today: todayOf(key), how: pick.how }
       }
     }
-    return { generatedAt: now, day: day.key, workspace, current, periods, rate, unpriced: rollup.unpriced, error: null }
+    return { generatedAt: now, day: day.key, workspace, current, periods, days: rollup.daily(day, DAILY_DAYS), rate, unpriced: rollup.unpriced, error: null }
   }
 
   async function publish(snapshot: CostSnapshot): Promise<void> {

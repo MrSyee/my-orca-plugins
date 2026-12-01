@@ -1,5 +1,5 @@
 // Sums usage rows into per-period totals, per model and per top-level session.
-import type { ModelCost, PeriodCost, SessionCost, Tokens } from '../protocol'
+import type { DayCost, ModelCost, PeriodCost, SessionCost, Tokens } from '../protocol'
 import { costOf, normalizeModel, priceOf, type Price } from './prices'
 import type { FileUsage } from './usage'
 
@@ -33,6 +33,8 @@ export type Rollup = {
   sessionTotals: Map<string, number>
   unpriced: string[]
   period: (window: Window) => PeriodCost
+  /** count local days ending with today, every session added together. */
+  daily: (today: Day, count: number) => DayCost[]
 }
 
 export function rollUp(files: FileUsage[], titles: Map<string, string>, overrides: Record<string, Price> = {}): Rollup {
@@ -105,6 +107,29 @@ export function rollUp(files: FileUsage[], titles: Map<string, string>, override
     }
   }
 
-  return { topOf, sessionTotals, unpriced: [...unpriced].sort(), period }
+  function daily(today: Day, count: number): DayCost[] {
+    const first = today.start - (count - 1) * 86_400_000
+    const days: { day: string; usd: number; models: Map<string, number> }[] = []
+    for (let index = 0; index < count; index++) {
+      // Day keys count back from today's local date.
+      const label = new Date(Date.parse(today.key + 'T00:00:00Z') - (count - 1 - index) * 86_400_000).toISOString().slice(0, 10)
+      days.push({ day: label, usd: 0, models: new Map() })
+    }
+    for (const { rows } of priced) {
+      for (const row of rows) {
+        if (row.at < first || row.at >= today.end) continue
+        const entry = days[Math.floor((row.at - first) / 86_400_000)]
+        entry.usd += row.usd
+        entry.models.set(row.model, (entry.models.get(row.model) ?? 0) + row.usd)
+      }
+    }
+    return days.map((entry) => ({
+      day: entry.day,
+      usd: entry.usd,
+      byModel: [...entry.models].map(([model, usd]) => ({ model, usd })).sort((a, b) => b.usd - a.usd)
+    }))
+  }
+
+  return { topOf, sessionTotals, unpriced: [...unpriced].sort(), period, daily }
 }
 

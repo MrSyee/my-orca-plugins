@@ -62,6 +62,8 @@ test('falls back to the newest session in the workspace and fetches the rate onc
   const snapshot = await worker.request('cost.refresh')
   assert.ok(Math.abs(snapshot.periods.today.usd - 2) < 1e-9)
   assert.ok(Math.abs(snapshot.periods.all.usd - 2) < 1e-9)
+  assert.equal(snapshot.days.length, 14)
+  assert.ok(Math.abs(snapshot.days[13].usd - 2) < 1e-9, 'today is the last day')
   assert.equal(snapshot.current?.how, 'newest')
   assert.equal(snapshot.rate?.krw, 1400)
   assert.equal(fetched(), 1, 'the rate is fetched once and then kept')

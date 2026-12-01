@@ -68,3 +68,10 @@ test('sums a period, rolls subagents into their parent and keeps the whole-sessi
   assert.ok(Math.abs(all.usd - 6.1) < 1e-9)
 })
 
+test('adds every session together per local day', () => {
+  const days = rollUp(files, new Map()).daily(day, 3)
+  assert.deepEqual(days.map((entry) => entry.day), ['2026-11-29', '2026-11-30', '2026-12-01'])
+  assert.deepEqual(days.map((entry) => Number(entry.usd.toFixed(2))), [0, 2, 2.1], '14:59Z on 11-30 is 23:59 local, still 11-30')
+  assert.deepEqual(days[2].byModel.map((model) => model.model), ['gpt-6.2-sol', 'gpt-6-luna', 'mystery-model'])
+})
+

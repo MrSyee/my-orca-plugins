@@ -21,6 +21,9 @@ export type PeriodCost = { usd: number; byModel: ModelCost[]; sessions: SessionC
 
 export type PeriodKey = 'today' | 'week' | 'all'
 
+/** One local day, every session added together. */
+export type DayCost = { day: string; usd: number; byModel: { model: string; usd: number }[] }
+
 export type CostSnapshot = {
   generatedAt: number
   day: string
@@ -29,6 +32,8 @@ export type CostSnapshot = {
   current: (SessionCost & { today: number; how: 'terminal' | 'newest' }) | null
   /** today: the local day. week: the last 7 days. all: everything read (sessions active in the last 14 days). */
   periods: Record<PeriodKey, PeriodCost>
+  /** The last 14 local days, oldest first, including days with no use. */
+  days: DayCost[]
   rate: { krw: number; source: string; fetchedAt: number } | null
   unpriced: string[]
   error: string | null
