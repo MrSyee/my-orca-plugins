@@ -73,13 +73,36 @@ export function hueOf(models) {
   return map
 }
 
-function modelBar(models, total, hues) {
-  if (!total) return ''
-  const segments = models
-    .filter((model) => model.usd > 0)
-    .map((model) => '<span class="seg hue-' + hues[model.model] + '" style="width:' + ((model.usd / total) * 100).toFixed(2) + '%" title="' + escape(model.model) + '"></span>')
+/** The share of a part, as a percent with one decimal. */
+function share(part, total) {
+  return total ? ((part / total) * 100).toFixed(1) + '%' : '0%'
+}
+
+/**
+ * A 100% stacked bar: the full width is the total, each model a segment sized by its share, with a
+ * 2px gap between segments. Hovering a segment names the model, its cost and share.
+ */
+export function modelBar(models, total, hues, label = '모델별 비용 비율') {
+  const parts = models.filter((model) => model.usd > 0)
+  if (!total || !parts.length) return '<div class="stack empty" aria-hidden="true"></div>'
+  const segments = parts
+    .map((model) => {
+      const tip = model.model + ' ' + usd(model.usd) + ' (' + share(model.usd, total) + ')'
+      return '<span class="seg hue-' + (hues[model.model] ?? 'idle') + '" style="flex-grow:' + model.usd.toFixed(6) + '" title="' + escape(tip) + '"></span>'
+    })
     .join('')
-  return '<div class="stack" role="img" aria-label="모델별 비용 비율">' + segments + '</div>'
+  const summary = parts.map((model) => model.model + ' ' + share(model.usd, total)).join(', ')
+  return '<div class="stack" role="img" aria-label="' + escape(label + ': ' + summary) + '">' + segments + '</div>'
+}
+
+/** Every model with its colour, in the same order the bars stack them. */
+export function legend(models, hues) {
+  if (!models.length) return ''
+  return (
+    '<div class="legend">' +
+    models.map((model) => '<span class="key"><span class="dot hue-' + (hues[model.model] ?? 'idle') + '"></span>' + escape(model.model) + '</span>').join('') +
+    '</div>'
+  )
 }
 
 function current(snapshot, now) {
@@ -100,18 +123,17 @@ function current(snapshot, now) {
   return html + '</section>'
 }
 
-function sessions(snapshot, period, ui, now) {
+function sessions(snapshot, period, hues, ui, now) {
   const list = period.sessions
   if (!list.length) return ''
   const rate = snapshot.rate?.krw
   const shown = ui.allSessions ? list : list.slice(0, 6)
-  const max = list[0].usd || 1
-  let html = '<section class="block"><h2>세션</h2><div class="rows">'
+  let html = '<section class="block"><h2>세션 · 모델별 비율</h2>' + legend(snapshot.periods.all.byModel, hues) + '<div class="rows">'
   for (const session of shown) {
     const mine = snapshot.current && snapshot.current.agent === session.agent && snapshot.current.id === session.id
     html += '<div class="srow' + (mine ? ' mine' : '') + '">'
     html += '<div class="sline"><span class="sname">' + escape(nameOf(session)) + '</span>' + amount(session.usd, rate, false) + '</div>'
-    html += '<div class="meter"><span class="fill hue-' + (mine ? 'lavender' : 'sky') + '" style="width:' + Math.max(2, (session.usd / max) * 100).toFixed(1) + '%"></span></div>'
+    html += modelBar(session.byModel ?? [], session.usd, hues, nameOf(session) + ' 모델별 비율')
     const whole = ui.period !== 'all' && session.total > session.usd + 0.005 ? '세션 전체 ' + usd(session.total) : null
     html += '<div class="meta"><span class="run">' + escape(runOf(session)) + '</span> · ' + escape([whole, session.subagents ? '서브에이전트 ' + session.subagents : null, ago(session.lastAt, now)].filter(Boolean).join(' · ')) + '</div>'
     html += '</div>'
@@ -125,10 +147,10 @@ function models(snapshot, period, hues) {
   const list = period.byModel
   if (!list.length) return ''
   const rate = snapshot.rate?.krw
-  let html = '<section class="block"><h2>모델별</h2>' + modelBar(list, period.usd, hues) + '<div class="rows">'
+  let html = '<section class="block"><h2>모델별</h2>' + modelBar(list, period.usd, hues, '기간 전체 모델별 비율') + '<div class="rows">'
   for (const model of list) {
     const hit = model.tokens.input ? Math.round((model.tokens.cached / model.tokens.input) * 100) : 0
-    html += '<div class="mrow"><span class="dot hue-' + hues[model.model] + '"></span><span class="mname">' + escape(model.model) + (model.priced ? '' : ' <em>단가 없음</em>') + '</span>' + amount(model.usd, rate, false) + '</div>'
+    html += '<div class="mrow"><span class="dot hue-' + (hues[model.model] ?? 'idle') + '"></span><span class="mname">' + escape(model.model) + (model.priced ? '' : ' <em>단가 없음</em>') + ' <span class="share">' + share(model.usd, period.usd) + '</span></span>' + amount(model.usd, rate, false) + '</div>'
     html += '<div class="meta indent">입력 ' + compact(model.tokens.input) + ' · 캐시 ' + hit + '% · 출력 ' + compact(model.tokens.output) + '</div>'
   }
   return html + '</div></section>'
@@ -152,15 +174,20 @@ export function daily(snapshot, hues, ui) {
   let html = '<section class="block"><h2>날짜별 · 전체 세션 합계</h2>'
   html += '<div class="fline daily-sum"><span class="flabel">최근 ' + days.length + '일</span>' + amount(total, rate, false) + '</div>'
   if (active.length) html += '<div class="meta">하루 평균 ' + usd(total / active.length) + ' (사용한 ' + active.length + '일 기준)</div>'
-  html += '<div class="chart" role="img" aria-label="최근 ' + days.length + '일 하루 비용">'
+  const used = [...new Set(days.flatMap((entry) => entry.byModel.filter((model) => model.usd > 0).map((model) => model.model)))]
+  html += legend(snapshot.periods.all.byModel.filter((model) => used.includes(model.model)), hues)
+  html += '<div class="chart" role="img" aria-label="최근 ' + days.length + '일 하루 비용, 모델별로 쌓음">'
   for (const entry of days) {
     const height = (entry.usd / max) * 100
     const today = entry.day === snapshot.day
-    const segments = entry.byModel
-      .filter((model) => model.usd > 0)
-      .map((model) => '<span class="hue-' + (hues[model.model] ?? 'idle') + '" style="flex-basis:' + ((model.usd / entry.usd) * 100).toFixed(2) + '%"></span>')
+    // Stack in the legend's order (largest model overall at the bottom), each segment its cost.
+    const order = snapshot.periods.all.byModel.map((model) => model.model)
+    const parts = entry.byModel.filter((model) => model.usd > 0).sort((a, b) => order.indexOf(a.model) - order.indexOf(b.model))
+    const segments = parts
+      .map((model) => '<span class="hue-' + (hues[model.model] ?? 'idle') + '" style="flex-grow:' + model.usd.toFixed(6) + '" title="' + escape(dayLabel(entry.day) + ' ' + model.model + ' ' + usd(model.usd) + ' (' + share(model.usd, entry.usd) + ')') + '"></span>')
       .join('')
-    html += '<div class="col' + (today ? ' today' : '') + '" title="' + escape(dayLabel(entry.day) + ' ' + usd(entry.usd)) + '">'
+    const tip = dayLabel(entry.day) + ' ' + usd(entry.usd) + (parts.length ? '\n' + parts.map((model) => model.model + ' ' + usd(model.usd)).join('\n') : '')
+    html += '<div class="col' + (today ? ' today' : '') + '" title="' + escape(tip) + '">'
     html += '<div class="bar" style="height:' + height.toFixed(1) + '%">' + segments + '</div>'
     html += '<span class="tick">' + (today ? '오늘' : Number(entry.day.slice(8))) + '</span></div>'
   }
@@ -192,7 +219,7 @@ export function render(snapshot, ui, now = Date.now()) {
   body += daily(snapshot, hues, ui)
   body += '<nav class="tabs" aria-label="기간">' + PERIODS.map(([name, text]) => '<button data-period="' + name + '" aria-pressed="' + (name === key) + '">' + text + '</button>').join('') + '</nav>'
   if (!period.sessions.length) body += '<p class="note">' + label + ' 기록된 사용량이 없어요.</p>'
-  body += sessions(snapshot, period, ui, now)
+  body += sessions(snapshot, period, hues, ui, now)
   body += models(snapshot, period, hues)
   if (snapshot.unpriced.length) body += '<p class="note">단가가 없어 0으로 센 모델: ' + escape(snapshot.unpriced.join(', ')) + '</p>'
   body += '<p class="note">API 정가로 환산한 값이에요. Copilot 같은 구독 요금의 실제 청구와는 달라요. 9router 같은 다른 도구와도 단가 기준이 달라 금액이 다를 수 있어요. 최근 14일 안에 활동한 세션만 읽어요.</p>'

@@ -74,6 +74,7 @@ export function rollUp(files: FileUsage[], titles: Map<string, string>, override
   function period(window: Window): PeriodCost {
     const models = new Map<string, ModelCost>()
     const sessions = new Map<string, SessionCost>()
+    const sessionModels = new Map<string, Map<string, number>>()
     const subagents = new Map<string, number>()
     let usd = 0
     for (const { file, top, rows } of priced) {
@@ -95,6 +96,7 @@ export function rollUp(files: FileUsage[], titles: Map<string, string>, override
           model: latest.get(top)?.model ?? null,
           effort: latest.get(top)?.effort ?? null,
           usd: 0,
+          byModel: [],
           total: sessionTotals.get(top) ?? 0,
           lastAt: 0,
           subagents: 0
@@ -102,12 +104,19 @@ export function rollUp(files: FileUsage[], titles: Map<string, string>, override
         session.usd += row.usd
         session.lastAt = Math.max(session.lastAt, row.at)
         sessions.set(top, session)
+        const perModel = sessionModels.get(top) ?? new Map<string, number>()
+        perModel.set(row.model, (perModel.get(row.model) ?? 0) + row.usd)
+        sessionModels.set(top, perModel)
       }
       if (touched && file.parent) subagents.set(top, (subagents.get(top) ?? 0) + 1)
     }
     for (const [top, count] of subagents) {
       const session = sessions.get(top)
       if (session) session.subagents = count
+    }
+    for (const [top, perModel] of sessionModels) {
+      const session = sessions.get(top)
+      if (session) session.byModel = [...perModel].map(([model, usd]) => ({ model, usd })).sort((a, b) => b.usd - a.usd)
     }
     return {
       usd,

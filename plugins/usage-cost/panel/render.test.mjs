@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { daily, escape, hueOf, krw, nameOf, render, runOf, usd } from './render.js'
+import { daily, escape, hueOf, krw, legend, modelBar, nameOf, render, runOf, usd } from './render.js'
 
 const NOW = Date.parse('2026-12-01T05:00:00Z')
 const tokens = { input: 1000, cached: 800, cacheWrite: 0, output: 50 }
@@ -8,11 +8,14 @@ const models = [
   { model: 'mystery', usd: 0, tokens, priced: false },
   { model: 'gpt-6.2-sol', usd: 10, tokens, priced: true }
 ]
-const session = (id, usd, total, extra = {}) => ({ agent: 'codex', id, title: null, cwd: null, model: 'gpt-6.2-sol', effort: 'medium', usd, total, lastAt: NOW - 60000, subagents: 0, ...extra })
+const session = (id, usd, total, extra = {}) => ({ agent: 'codex', id, title: null, cwd: null, model: 'gpt-6.2-sol', effort: 'medium', usd, byModel: [{ model: 'gpt-6.2-sol', usd }], total, lastAt: NOW - 60000, subagents: 0, ...extra })
 const today = {
   usd: 40,
   byModel: models,
-  sessions: [session('a', 3.2, 12.5, { title: '<4359 리뷰>', cwd: '/repo', subagents: 2 }), ...Array.from({ length: 7 }, (_, i) => session('id-' + i, 1, 1))]
+  sessions: [
+    session('a', 3.2, 12.5, { title: '<4359 리뷰>', cwd: '/repo', subagents: 2, byModel: [{ model: 'claude-opus-5.5', usd: 2.4 }, { model: 'gpt-6.2-sol', usd: 0.8 }] }),
+    ...Array.from({ length: 7 }, (_, i) => session('id-' + i, 1, 1))
+  ]
 }
 const snapshot = {
   generatedAt: NOW - 2000,
@@ -68,6 +71,20 @@ test('keeps one hue per model across periods', () => {
   assert.equal(hues['gpt-6.2-sol'], 'mint')
 })
 
+test('draws a 100% stacked bar per session with a legend', () => {
+  const hues = hueOf(snapshot.periods.all.byModel)
+  const bar = modelBar([{ model: 'claude-opus-5.5', usd: 2.4 }, { model: 'gpt-6.2-sol', usd: 0.8 }], 3.2, hues)
+  assert.equal((bar.match(/class="seg /g) ?? []).length, 2)
+  assert.ok(bar.includes('flex-grow:2.400000') && bar.includes('flex-grow:0.800000'), 'segments share the full width by cost')
+  assert.ok(bar.includes('claude-opus-5.5 $2.40 (75.0%)'))
+  assert.ok(bar.includes('aria-label="모델별 비용 비율: claude-opus-5.5 75.0%, gpt-6.2-sol 25.0%"'))
+  assert.ok(modelBar([], 0, hues).includes('stack empty'))
+  assert.equal(legend([], hues), '')
+  const page = render(snapshot, { allSessions: false, period: 'today' }, NOW)
+  assert.ok(page.includes('세션 · 모델별 비율'))
+  assert.ok(!page.includes('class="meter"'), 'no bar scaled to the biggest session any more')
+})
+
 test('adds every session per day with a chart and a newest-first list', () => {
   const html = daily(snapshot, hueOf(snapshot.periods.all.byModel), {})
   assert.ok(html.includes('최근 3일'))
@@ -75,7 +92,9 @@ test('adds every session per day with a chart and a newest-first list', () => {
   assert.ok(html.includes('하루 평균 $60.0 (사용한 2일 기준)'))
   assert.ok(html.includes('style="height:100.0%"'), 'the biggest day fills the chart')
   assert.ok(html.includes('style="height:50.0%"'))
-  assert.ok(html.includes('hue-sky" style="flex-basis:75.00%'), 'Opus share of 11/30')
+  assert.ok(html.includes('hue-sky" style="flex-grow:60.000000"'), 'Opus stacks by its cost on 11/30')
+  assert.ok(html.includes('11/30 claude-opus-5.5 $60.0 (75.0%)'), 'each segment names its model, cost and share')
+  assert.ok(html.includes('<span class="key"><span class="dot hue-sky"></span>claude-opus-5.5</span>'), 'a legend names each colour')
   assert.ok(html.indexOf('오늘</span>') < html.indexOf('11/30 (월)'), 'today first in the list')
   assert.ok(!html.includes('11/29 ('), 'days without use stay out of the list')
   const page = render(snapshot, { period: 'today' }, NOW)

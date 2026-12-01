@@ -59,6 +59,10 @@ test('sums a period, rolls subagents into their parent and keeps the whole-sessi
   assert.equal(parent.model, 'gpt-6.2-sol', "the parent's own latest call, not the subagent's luna")
   assert.equal(parent.effort, 'medium')
   assert.equal(parent.subagents, 1)
+  assert.deepEqual(parent.byModel.map((model) => [model.model, Number(model.usd.toFixed(2))]), [
+    ['gpt-6.2-sol', 2],
+    ['gpt-6-luna', 0.1]
+  ], 'the subagent luna call counts toward its parent session')
   assert.ok(Math.abs(parent.usd - 2.1) < 1e-9)
   assert.ok(Math.abs(parent.total - 6.1) < 1e-9, 'total covers every read row')
   assert.equal(rollup.topOf('codex', 'child'), 'codex:parent')

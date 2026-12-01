@@ -14,6 +14,8 @@ export type SessionCost = {
   effort: string | null
   /** Cost inside the period. */
   usd: number
+  /** Cost inside the period per model, subagents included, largest first. */
+  byModel: { model: string; usd: number }[]
   /** Cost of the whole session as far as it was read (the last 14 days of activity). */
   total: number
   lastAt: number
