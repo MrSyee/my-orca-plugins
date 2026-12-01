@@ -81,6 +81,7 @@ test('a picked day opens its model donut, today by default', () => {
   assert.ok(html.includes('75.0% · 요청 200'))
   assert.ok(html.includes('class="slice" data-model="claude-opus-5.5"'), 'slices name their model for hover')
   assert.ok(html.includes('data-detail="claude-opus-5.5"'))
+  assert.ok(html.includes('class="mrow pick" data-model="claude-opus-5.5"'), 'list rows hover like their slice')
   assert.ok(html.includes('대화 6 · 토큰 12.0M · 요청 200'), "hover shows the model's turns, tokens and requests")
   assert.ok(html.includes('class="detail shown" data-detail=""'), 'the whole day shows until a slice is hovered')
   const ring = donut([{ model: 'claude-opus-5.5', usd: 60 }, { model: 'gpt-6.2-sol', usd: 20 }], 80, hues, '11/30')

@@ -80,15 +80,17 @@ function showDetail(model) {
   const details = [...root.querySelectorAll('.donut-sum .detail')]
   const known = details.some((detail) => detail.dataset.detail === model)
   for (const detail of details) detail.classList.toggle('shown', detail.dataset.detail === (known ? model : ''))
-  for (const slice of root.querySelectorAll('.slice')) slice.classList.toggle('active', known && slice.dataset.model === model)
+  for (const item of root.querySelectorAll('.slice, .pick')) item.classList.toggle('active', known && item.dataset.model === model)
   root.querySelector('.donut')?.classList.toggle('hovering', known && model !== '')
 }
+// A donut slice and its row in the list below both point at the same model.
+const HOVERABLE = '.slice, .pick'
 root.addEventListener('mouseover', (event) => {
-  const slice = event.target.closest?.('.slice')
-  if (slice) showDetail(slice.dataset.model)
+  const item = event.target.closest?.(HOVERABLE)
+  if (item) showDetail(item.dataset.model)
 })
 root.addEventListener('mouseout', (event) => {
-  if (event.target.closest?.('.slice') && !event.relatedTarget?.closest?.('.slice')) showDetail('')
+  if (event.target.closest?.(HOVERABLE) && !event.relatedTarget?.closest?.(HOVERABLE)) showDetail('')
 })
 
 orca.plugin.on('cost.changed', (next) => {

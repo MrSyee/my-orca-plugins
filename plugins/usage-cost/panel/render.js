@@ -260,7 +260,7 @@ export function daily(snapshot, hues, ui) {
   html += '</div></div>'
   html += '<div class="rows">'
   for (const model of picked.byModel.filter((item) => item.usd > 0)) {
-    html += '<div class="mrow"><span class="dot hue-' + (hues[model.model] ?? 'idle') + '"></span><span class="mname">' + escape(model.model) + ' <span class="share">' + share(model.usd, picked.usd) + ' · 요청 ' + model.requests.toLocaleString('en-US') + '</span></span>' + amount(model.usd, rate, false) + '</div>'
+    html += '<div class="mrow pick" data-model="' + escape(model.model) + '"><span class="dot hue-' + (hues[model.model] ?? 'idle') + '"></span><span class="mname">' + escape(model.model) + ' <span class="share">' + share(model.usd, picked.usd) + ' · 요청 ' + model.requests.toLocaleString('en-US') + '</span></span>' + amount(model.usd, rate, false) + '</div>'
   }
   return html + '</div></section>'
 }
