@@ -1,0 +1,46 @@
+// List prices per 1M tokens (USD), from each vendor's docs as of 2026-11-26.
+// These convert token counts to an API-list estimate; subscription billing (Copilot) differs.
+import type { Tokens } from '../protocol'
+
+export type Price = { in: number; out: number; read: number; write: number }
+
+/** read and write are multipliers of the input price. */
+export const PRICES: Record<string, Price> = {
+  'gpt-6.2-astra': { in: 8, out: 40, read: 0.05, write: 1 },
+  'gpt-6.2-sol': { in: 2, out: 10, read: 0.05, write: 1 },
+  'gpt-6.1-sol': { in: 2, out: 10, read: 0.05, write: 1 },
+  'gpt-6.1-terra': { in: 1, out: 5, read: 0.05, write: 1 },
+  'gpt-6-luna': { in: 0.1, out: 0.5, read: 0.1, write: 1 },
+  'gpt-5.6-sol': { in: 2, out: 10, read: 0.1, write: 1 },
+  'gpt-5.6-luna': { in: 0.1, out: 0.5, read: 0.1, write: 1 },
+  'claude-fable-5.2': { in: 8, out: 40, read: 0.025, write: 1.25 },
+  'claude-opus-5.5': { in: 4, out: 20, read: 0.05, write: 1.25 },
+  'claude-sonnet-5.5': { in: 2, out: 10, read: 0.05, write: 1.25 },
+  'claude-haiku-5.5': { in: 0.1, out: 0.5, read: 0.1, write: 1.25 },
+  'gemini-4-carbon': { in: 2, out: 10, read: 0.05, write: 1 },
+  'gemini-4-neon': { in: 3, out: 15, read: 0.05, write: 1 },
+  'gemini-4-hydrogen': { in: 1.5, out: 7.5, read: 0.05, write: 1 }
+}
+
+/** Model names vary by route: claude-opus-5-5, openai/gpt-6.2-sol, gpt-6.2-sol-2026-11-01. */
+export function normalizeModel(model: string): string {
+  let name = model.toLowerCase().trim()
+  name = name.replace(/^[a-z0-9-]+\//, '')
+  name = name.replace(/-\d{4}-\d{2}-\d{2}$/, '').replace(/-\d{8}$/, '')
+  name = name.replace(/-(\d+)-(\d+)$/, '-$1.$2')
+  return name
+}
+
+export function priceOf(model: string, overrides: Record<string, Price> = {}): Price | null {
+  const name = normalizeModel(model)
+  return overrides[name] ?? PRICES[name] ?? null
+}
+
+/** USD for one bundle of tokens. input includes cached and cacheWrite tokens. */
+export function costOf(tokens: Tokens, price: Price): number {
+  const fresh = Math.max(0, tokens.input - tokens.cached - tokens.cacheWrite)
+  return (
+    (fresh * price.in + tokens.cached * price.in * price.read + tokens.cacheWrite * price.in * price.write + tokens.output * price.out) / 1e6
+  )
+}
+

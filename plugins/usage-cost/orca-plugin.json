@@ -1,0 +1,50 @@
+{
+  "manifestVersion": 2,
+  "id": "usage-cost",
+  "name": "Usage Cost",
+  "version": "0.1.0",
+  "description": "Shows the API-list cost of the focused Codex or Claude Code session in the status bar, and today's cost by model and session in a sidebar panel. Reads local session files; fetches the USD to KRW rate once a day.",
+  "engines": {
+    "orca": ">=1.4.259"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "cost",
+        "title": "Usage Cost",
+        "icon": "gauge",
+        "entry": "panel/index.html"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "cost",
+        "icon": "gauge",
+        "command": "cost.toggle"
+      }
+    ],
+    "commands": [
+      {
+        "id": "cost.toggle",
+        "title": "Usage Cost: Toggle the sidebar"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "workspace:write"
+    },
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "storage:own"
+    }
+  ]
+}

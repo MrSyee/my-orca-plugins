@@ -3,7 +3,9 @@
 import * as fs from 'node:fs/promises'
 import path from 'node:path'
 import type { LiveState, SessionLive } from '../protocol'
-import { asRecord, asString, oneLine, parseJson, plainText, reportedStageOf, timeOf, wholeLines } from './text'
+import { codexIdOf, readTail, walkJsonl } from '../shared/files'
+import { asRecord, asString, parseJson, timeOf, wholeLines } from '../shared/json'
+import { oneLine, plainText, reportedStageOf } from './text'
 
 export type SessionRoots = { codexHome: string; claudeHome: string }
 export type SessionRef = { agent: 'codex' | 'claude'; id: string }
@@ -22,38 +24,11 @@ export function parseSessionRef(value: string | null): SessionRef | null {
   return { agent, id: match[2] }
 }
 
-async function readTail(file: string, size: number, bytes: number): Promise<{ text: string; cut: boolean }> {
-  const start = Math.max(0, size - bytes)
-  const handle = await fs.open(file, 'r')
-  try {
-    const buffer = new Uint8Array(size - start)
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, start)
-    return { text: new TextDecoder().decode(buffer.subarray(0, bytesRead)), cut: start > 0 }
-  } finally {
-    await handle.close()
-  }
-}
-
 // ----- locating files -----------------------------------------------------------------------
 
 type CodexIndex = { scannedAt: number; files: Map<string, string> }
 const codexIndexes = new Map<string, CodexIndex>()
 const RESCAN_MS = 30_000
-
-async function walk(dir: string, depth: number, found: (file: string) => void): Promise<void> {
-  if (depth > 5) return
-  let entries
-  try {
-    entries = await fs.readdir(dir, { withFileTypes: true })
-  } catch {
-    return
-  }
-  for (const entry of entries) {
-    const file = path.join(dir, entry.name)
-    if (entry.isDirectory()) await walk(file, depth + 1, found)
-    else if (entry.name.endsWith('.jsonl')) found(file)
-  }
-}
 
 async function codexFileFor(codexHome: string, id: string): Promise<string | null> {
   const now = Date.now()
@@ -64,9 +39,9 @@ async function codexFileFor(codexHome: string, id: string): Promise<string | nul
   // A new session appears in the next scan; do not walk the tree on every miss.
   if (index && now - index.scannedAt < RESCAN_MS) return null
   const files = new Map<string, string>()
-  await walk(path.join(codexHome, 'sessions'), 0, (file) => {
-    const match = /-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i.exec(file)
-    if (match) files.set(match[1].toLowerCase(), file)
+  await walkJsonl(path.join(codexHome, 'sessions'), 0, (file) => {
+    const fileId = codexIdOf(file)
+    if (fileId) files.set(fileId, file)
   })
   codexIndexes.set(codexHome, { scannedAt: now, files })
   return files.get(key) ?? null
