@@ -5,7 +5,8 @@ import { readRange } from '../shared/files'
 import { asNumber, asRecord, asString, parseJson, timeOf, wholeLines } from '../shared/json'
 import type { Tokens } from '../protocol'
 
-export type UsageRow = { at: number; model: string; tokens: Tokens }
+/** effort is the reasoning effort the call ran with (low, medium, high, ...), when recorded. */
+export type UsageRow = { at: number; model: string; effort: string | null; tokens: Tokens }
 
 export type FileUsage = {
   agent: 'codex' | 'claude'
@@ -23,6 +24,7 @@ type Cursor = {
   /** Codex: the cumulative totals of the last token_count, to turn totals into deltas. */
   last: Tokens & { total: number }
   model: string | null
+  effort: string | null
   seenMessages: Set<string>
 }
 
@@ -54,6 +56,7 @@ function codexLine(cursor: Cursor, record: Record<string, unknown>): void {
   }
   if (record.type === 'turn_context') {
     cursor.model = asString(payload.model) ?? cursor.model
+    cursor.effort = asString(payload.effort) ?? asString(payload.reasoning_effort) ?? cursor.effort
     return
   }
   if (record.type !== 'event_msg' || payload.type !== 'token_count') return
@@ -76,7 +79,7 @@ function codexLine(cursor: Cursor, record: Record<string, unknown>): void {
   cursor.last = total
   const at = timeOf(record)
   if (at && (delta.input > 0 || delta.output > 0) && cursor.model) {
-    cursor.usage.rows.push({ at, model: cursor.model, tokens: delta })
+    cursor.usage.rows.push({ at, model: cursor.model, effort: cursor.effort, tokens: delta })
   }
 }
 
@@ -85,6 +88,12 @@ function claudeLine(cursor: Cursor, record: Record<string, unknown>): void {
   if (!cursor.usage.cwd) cursor.usage.cwd = asString(record.cwd)
   if (record.type === 'ai-title') {
     cursor.usage.title = asString(record.aiTitle) ?? cursor.usage.title
+    return
+  }
+  // Claude Code logs each API request's parameters; the effort sits in output_config.
+  if (record.type === 'api-request') {
+    const params = asRecord(record.params)
+    cursor.effort = asString(asRecord(params?.output_config)?.effort) ?? cursor.effort
     return
   }
   if (record.type !== 'assistant') return
@@ -102,7 +111,7 @@ function claudeLine(cursor: Cursor, record: Record<string, unknown>): void {
   const cacheWrite = asNumber(usage.cache_creation_input_tokens)
   const tokens = { input: asNumber(usage.input_tokens) + cached + cacheWrite, cached, cacheWrite, output: asNumber(usage.output_tokens) }
   const at = timeOf(record)
-  if (at && (tokens.input > 0 || tokens.output > 0)) cursor.usage.rows.push({ at, model, tokens })
+  if (at && (tokens.input > 0 || tokens.output > 0)) cursor.usage.rows.push({ at, model, effort: cursor.effort, tokens })
 }
 
 /** Reads what was appended to a session file since the last call. */
@@ -123,6 +132,7 @@ export async function readUsage(file: string, agent: 'codex' | 'claude'): Promis
       usage: { agent, id: claudeId, parent: null, cwd: null, title: null, rows: [] },
       last: { ...ZERO },
       model: null,
+      effort: null,
       seenMessages: new Set()
     }
     cursors.set(file, cursor)

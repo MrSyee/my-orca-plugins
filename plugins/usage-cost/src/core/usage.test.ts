@@ -17,7 +17,7 @@ test('turns Codex cumulative totals into per-call rows and reads only appended l
   await fs.writeFile(
     file,
     line({ timestamp: '2026-12-01T00:00:00Z', type: 'session_meta', payload: { id: '01a22a07-b9b3-79b1-bb4b-2b49ae3b2a81', cwd: '/repo' } }) +
-      line({ timestamp: '2026-12-01T00:00:01Z', type: 'turn_context', payload: { model: 'gpt-6.2-sol' } }) +
+      line({ timestamp: '2026-12-01T00:00:01Z', type: 'turn_context', payload: { model: 'gpt-6.2-sol', effort: 'medium' } }) +
       line({ timestamp: '2026-12-01T00:00:02Z', type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: totals(1000, 800, 50), last_token_usage: totals(1000, 800, 50) } } }) +
       line({ timestamp: '2026-12-01T00:00:03Z', type: 'session_meta', payload: { id: 'parent-meta-repeated', cwd: '/other' } }),
     'utf8'
@@ -26,6 +26,7 @@ test('turns Codex cumulative totals into per-call rows and reads only appended l
   assert.equal(usage?.id, '01a22a07-b9b3-79b1-bb4b-2b49ae3b2a81')
   assert.equal(usage?.cwd, '/repo')
   assert.deepEqual(usage?.rows.map((row) => row.tokens), [{ input: 1000, cached: 800, cacheWrite: 0, output: 50 }])
+  assert.equal(usage?.rows[0].effort, 'medium')
 
   await fs.writeFile(
     file,
@@ -47,6 +48,7 @@ test('counts each Claude API message once and folds cache tokens into input', as
   await fs.writeFile(
     file,
     line({ type: 'ai-title', aiTitle: '리뷰' }) +
+      line({ type: 'api-request', params: { model: 'claude-opus-5.5', output_config: { effort: 'high' } } }) +
       line({ type: 'assistant', timestamp: '2026-12-01T00:00:00Z', cwd: '/repo', message: { ...message, content: [{ type: 'thinking' }] } }) +
       line({ type: 'assistant', timestamp: '2026-12-01T00:00:00Z', cwd: '/repo', message: { ...message, content: [{ type: 'text' }] } }) +
       line({ type: 'assistant', timestamp: '2026-12-01T00:00:05Z', message: { id: 'msg_2', model: '<synthetic>', usage } }),
@@ -56,5 +58,6 @@ test('counts each Claude API message once and folds cache tokens into input', as
   assert.equal(read?.id, 'fa1786ff-d8a2-4303-a62b-fb46c48a9490')
   assert.equal(read?.title, '리뷰')
   assert.deepEqual(read?.rows.map((row) => row.tokens), [{ input: 1010, cached: 900, cacheWrite: 100, output: 20 }])
+  assert.equal(read?.rows[0].effort, 'high')
 })
 

@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { daily, escape, hueOf, krw, nameOf, render, usd } from './render.js'
+import { daily, escape, hueOf, krw, nameOf, render, runOf, usd } from './render.js'
 
 const NOW = Date.parse('2026-12-01T05:00:00Z')
 const tokens = { input: 1000, cached: 800, cacheWrite: 0, output: 50 }
@@ -8,7 +8,7 @@ const models = [
   { model: 'mystery', usd: 0, tokens, priced: false },
   { model: 'gpt-6.2-sol', usd: 10, tokens, priced: true }
 ]
-const session = (id, usd, total, extra = {}) => ({ agent: 'codex', id, title: null, cwd: null, usd, total, lastAt: NOW - 60000, subagents: 0, ...extra })
+const session = (id, usd, total, extra = {}) => ({ agent: 'codex', id, title: null, cwd: null, model: 'gpt-6.2-sol', effort: 'medium', usd, total, lastAt: NOW - 60000, subagents: 0, ...extra })
 const today = {
   usd: 40,
   byModel: models,
@@ -35,6 +35,8 @@ test('formats money and escapes titles', () => {
   assert.equal(krw(40, 1400), '₩5.6만')
   assert.equal(escape('<a>'), '&lt;a&gt;')
   assert.equal(nameOf({ title: null, cwd: '/Users/me/workspace/platform-poc/', id: '01a22f03-e37b' }), 'platform-poc · 01a22f03')
+  assert.equal(runOf({ agent: 'codex', model: 'gpt-6.2-sol', effort: 'medium' }), 'codex · gpt-6.2-sol · medium')
+  assert.equal(runOf({ agent: 'claude', model: 'claude-opus-5.5', effort: null }), 'claude · claude-opus-5.5')
 })
 
 test('shows the current session first and today in the footer whatever the period', () => {
@@ -51,6 +53,7 @@ test('shows the current session first and today in the footer whatever the perio
 
 test('today lists sessions with their whole-session total', () => {
   const html = render(snapshot, { allSessions: false, period: 'today' }, NOW)
+  assert.ok(html.includes('<span class="run">codex · gpt-6.2-sol · medium</span>'))
   assert.ok(html.includes('세션 전체 $12.5'))
   assert.ok(html.includes('서브에이전트 2'))
   assert.ok(html.includes('나머지 2개 보기'))

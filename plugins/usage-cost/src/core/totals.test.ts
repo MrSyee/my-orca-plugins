@@ -22,9 +22,9 @@ const files: FileUsage[] = [
     cwd: '/repo',
     title: null,
     rows: [
-      { at: Date.parse('2026-11-20T00:00:00Z'), model: 'gpt-6.2-sol', tokens: tokens(1_000_000, 0, 0) },
-      { at: Date.parse('2026-11-30T14:59:00Z'), model: 'gpt-6.2-sol', tokens: tokens(1_000_000, 0, 0) },
-      { at: Date.parse('2026-11-30T15:01:00Z'), model: 'gpt-6.2-sol', tokens: tokens(1_000_000, 0, 0) }
+      { at: Date.parse('2026-11-20T00:00:00Z'), model: 'gpt-6.2-sol', effort: 'high', tokens: tokens(1_000_000, 0, 0) },
+      { at: Date.parse('2026-11-30T14:59:00Z'), model: 'gpt-6.2-sol', effort: 'medium', tokens: tokens(1_000_000, 0, 0) },
+      { at: Date.parse('2026-11-30T15:01:00Z'), model: 'gpt-6.2-sol', effort: 'medium', tokens: tokens(1_000_000, 0, 0) }
     ]
   },
   {
@@ -33,7 +33,7 @@ const files: FileUsage[] = [
     parent: 'parent',
     cwd: '/repo',
     title: null,
-    rows: [{ at: Date.parse('2026-12-01T01:00:00Z'), model: 'gpt-6-luna', tokens: tokens(1_000_000, 0, 0) }]
+    rows: [{ at: Date.parse('2026-12-01T01:00:00Z'), model: 'gpt-6-luna', effort: 'low', tokens: tokens(1_000_000, 0, 0) }]
   },
   {
     agent: 'claude',
@@ -41,7 +41,7 @@ const files: FileUsage[] = [
     parent: null,
     cwd: '/other',
     title: '리뷰',
-    rows: [{ at: Date.parse('2026-12-01T02:00:00Z'), model: 'mystery-model', tokens: tokens(5, 0, 5) }]
+    rows: [{ at: Date.parse('2026-12-01T02:00:00Z'), model: 'mystery-model', effort: null, tokens: tokens(5, 0, 5) }]
   }
 ]
 
@@ -56,6 +56,8 @@ test('sums a period, rolls subagents into their parent and keeps the whole-sessi
   ])
   const parent = today.sessions[0]
   assert.equal(parent.title, '부모 세션')
+  assert.equal(parent.model, 'gpt-6.2-sol', "the parent's own latest call, not the subagent's luna")
+  assert.equal(parent.effort, 'medium')
   assert.equal(parent.subagents, 1)
   assert.ok(Math.abs(parent.usd - 2.1) < 1e-9)
   assert.ok(Math.abs(parent.total - 6.1) < 1e-9, 'total covers every read row')

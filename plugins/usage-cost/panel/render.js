@@ -54,6 +54,11 @@ export function nameOf(session) {
   return (folder ? folder + ' · ' : '') + session.id.slice(0, 8)
 }
 
+/** codex · gpt-6.2-sol · medium */
+export function runOf(session) {
+  return [session.agent, session.model, session.effort].filter(Boolean).join(' · ')
+}
+
 function amount(value, rate, big) {
   const won = krw(value, rate)
   return '<span class="amount' + (big ? ' big' : '') + '">' + usd(value) + '</span>' + (won ? '<span class="won">' + won + '</span>' : '')
@@ -87,7 +92,7 @@ function current(snapshot, now) {
   let html = '<section class="block current"><h2>이 세션</h2>'
   html += '<div class="title">' + escape(nameOf(session)) + '</div>'
   html += '<div class="figure">' + amount(session.usd, rate, true) + '</div>'
-  const meta = [session.agent, '세션 전체 · 오늘 ' + usd(session.today)]
+  const meta = [runOf(session), '세션 전체 · 오늘 ' + usd(session.today)]
   if (session.subagents) meta.push('서브에이전트 ' + session.subagents)
   if (session.lastAt) meta.push(ago(session.lastAt, now))
   html += '<div class="meta">' + escape(meta.join(' · ')) + '</div>'
@@ -108,7 +113,7 @@ function sessions(snapshot, period, ui, now) {
     html += '<div class="sline"><span class="sname">' + escape(nameOf(session)) + '</span>' + amount(session.usd, rate, false) + '</div>'
     html += '<div class="meter"><span class="fill hue-' + (mine ? 'lavender' : 'sky') + '" style="width:' + Math.max(2, (session.usd / max) * 100).toFixed(1) + '%"></span></div>'
     const whole = ui.period !== 'all' && session.total > session.usd + 0.005 ? '세션 전체 ' + usd(session.total) : null
-    html += '<div class="meta">' + escape([session.agent, whole, session.subagents ? '서브에이전트 ' + session.subagents : null, ago(session.lastAt, now)].filter(Boolean).join(' · ')) + '</div>'
+    html += '<div class="meta"><span class="run">' + escape(runOf(session)) + '</span> · ' + escape([whole, session.subagents ? '서브에이전트 ' + session.subagents : null, ago(session.lastAt, now)].filter(Boolean).join(' · ')) + '</div>'
     html += '</div>'
   }
   html += '</div>'

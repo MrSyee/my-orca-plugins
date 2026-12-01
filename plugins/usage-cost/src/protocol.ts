@@ -9,6 +9,9 @@ export type SessionCost = {
   id: string
   title: string | null
   cwd: string | null
+  /** The model and reasoning effort of the session's latest call, e.g. gpt-6.2-sol · medium. */
+  model: string | null
+  effort: string | null
   /** Cost inside the period. */
   usd: number
   /** Cost of the whole session as far as it was read (the last 14 days of activity). */

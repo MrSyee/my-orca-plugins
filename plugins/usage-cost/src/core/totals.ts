@@ -62,7 +62,14 @@ export function rollUp(files: FileUsage[], titles: Map<string, string>, override
   }))
 
   const sessionTotals = new Map<string, number>()
-  for (const { top, rows } of priced) for (const row of rows) sessionTotals.set(top, (sessionTotals.get(top) ?? 0) + row.usd)
+  // The top-level session's own latest call names its model; subagents may run another one.
+  const latest = new Map<string, { at: number; model: string; effort: string | null }>()
+  for (const { file, top, rows } of priced) {
+    for (const row of rows) sessionTotals.set(top, (sessionTotals.get(top) ?? 0) + row.usd)
+    const last = rows.at(-1)
+    const own = file.agent + ':' + file.id === top
+    if (own && last && (latest.get(top)?.at ?? -1) < last.at) latest.set(top, { at: last.at, model: last.model, effort: last.effort })
+  }
 
   function period(window: Window): PeriodCost {
     const models = new Map<string, ModelCost>()
@@ -85,6 +92,8 @@ export function rollUp(files: FileUsage[], titles: Map<string, string>, override
           id: topFile.id,
           title: titles.get(topFile.id) ?? topFile.title,
           cwd: topFile.cwd,
+          model: latest.get(top)?.model ?? null,
+          effort: latest.get(top)?.effort ?? null,
           usd: 0,
           total: sessionTotals.get(top) ?? 0,
           lastAt: 0,
