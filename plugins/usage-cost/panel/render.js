@@ -283,6 +283,11 @@ export function sessions(snapshot, period, hues, ui, now) {
   return html
 }
 
+/** Small per-request costs keep two significant digits: $0.0021. */
+function perRequest(value) {
+  return value >= 0.01 ? usd(value) : '$' + value.toPrecision(2)
+}
+
 export function models(snapshot, period, hues) {
   const list = period.byModel
   if (!list.length) return ''
@@ -291,7 +296,7 @@ export function models(snapshot, period, hues) {
   for (const model of list) {
     const hit = model.tokens.input ? Math.round((model.tokens.cached / model.tokens.input) * 100) : 0
     html += '<div class="mrow"><span class="dot hue-' + (hues[model.model] ?? 'idle') + '"></span><span class="mname">' + escape(model.model) + (model.priced ? '' : ' <em>단가 없음</em>') + ' <span class="share">' + share(model.usd, period.usd) + '</span></span>' + amount(model.usd, rate, false) + '</div>'
-    const each = model.requests ? ' · 요청당 ' + usd(model.usd / model.requests) : ''
+    const each = model.requests ? ' · 요청당 ' + perRequest(model.usd / model.requests) : ''
     html += '<div class="meta indent">요청 ' + (model.requests ?? 0).toLocaleString('en-US') + each + '</div>'
     html += '<div class="meta indent">입력 ' + compact(model.tokens.input) + ' · 캐시 ' + hit + '% · 출력 ' + compact(model.tokens.output) + '</div>'
   }

@@ -104,6 +104,8 @@ test('models list requests and cost per request', () => {
   assert.ok(html.includes('요청 60 · 요청당 $0.50'))
   assert.ok(html.includes('단가 없음'))
   assert.equal(countsOf({ turns: 0, requests: 2 }), '요청 2')
+  const tiny = render({ ...snapshot, periods: { ...snapshot.periods, today: { ...snapshot.periods.today, byModel: [{ ...models[0], usd: 0.3, requests: 146 }] } } }, { tab: 'models', period: 'today' }, NOW)
+  assert.ok(tiny.includes('요청당 $0.0021'))
 })
 
 test('keeps one hue per model and draws 100% stacked bars', () => {
