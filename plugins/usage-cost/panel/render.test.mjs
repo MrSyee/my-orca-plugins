@@ -110,11 +110,13 @@ test('only the selected session expands into model costs and unassigned requests
   assert.ok(collapsed.includes('data-session="a" data-agent="codex" aria-expanded="false"'))
   assert.ok(!collapsed.includes('대화 턴별 추정 비용'))
   const model = { model: 'gpt-6.1-terra', effort: 'high', usd: 0.007, requests: 2, priced: true, input: 900, cached: 900, cacheSavingsUsd: 0.001 }
-  const turn = { at: NOW, usd: model.usd, requests: 3, models: [model, { model: '<unknown>', effort: null, usd: 0, requests: 1, priced: false, input: 100, cached: 0 }] }
+  const turn = { at: NOW, promptPreview: '이 <모델> 확인해줘', usd: model.usd, requests: 3, models: [model, { model: '<unknown>', effort: null, usd: 0, requests: 1, priced: false, input: 100, cached: 0 }] }
   const unassigned = { ...model, input: 100, cached: 0, usd: 0.01, cacheSavingsUsd: -0.002 }
   const expanded = render(snapshot, { ...ui, openSession: { agent: 'codex', id: 'a', data: { turns: [turn, turn], unassigned: [unassigned] }, limit: 1 } }, NOW)
   assert.ok(expanded.includes('data-session="a" data-agent="codex" aria-expanded="true"'))
   assert.ok(expanded.includes('gpt-6.1-terra · high'))
+  assert.ok(expanded.includes('<div class="turn-prompt">이 &lt;모델&gt; 확인해줘</div>'))
+  assert.equal((expanded.match(/class="turn-prompt/g) ?? []).length, 1, 'no input preview on the unassigned row')
   assert.ok(expanded.includes('요청 2 · $0.0070'))
   assert.ok(expanded.includes('$0.0070 · ₩10 (일부만)'))
   assert.ok(expanded.includes('요청 3 · 캐시 히트 90% · 캐시로 $0.0010 (₩1) · 12.5% 절감 (단가 확인분)'))

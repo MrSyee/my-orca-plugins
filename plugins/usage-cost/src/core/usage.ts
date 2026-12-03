@@ -9,7 +9,7 @@ import type { Tokens } from '../protocol'
 export type UsageRow = { at: number; model: string; effort: string | null; tokens: Tokens; turnIndex?: number }
 
 /** A prompt the user sent, and the model that answered it (null until a call is seen). */
-export type Turn = { at: number; model: string | null }
+export type Turn = { at: number; model: string | null; promptPreview?: string }
 
 export type FileUsage = {
   agent: 'codex' | 'claude'
@@ -37,6 +37,16 @@ type Cursor = {
 
 const cursors = new Map<string, Cursor>()
 const ZERO = { input: 0, cached: 0, cacheWrite: 0, output: 0, total: 0 }
+
+function promptPreview(content: unknown): string | undefined {
+  const text = typeof content === 'string' ? content : Array.isArray(content)
+    ? content.map(asRecord).filter((block) => block?.type === 'text').map((block) => asString(block?.text) ?? '').join(' ')
+    : ''
+  const plain = text.replace(/\s+/gu, ' ').trim()
+  if (!plain) return undefined
+  const prefix = plain.match(/^.{1,96}/u)?.[0] ?? ''
+  return prefix.length < plain.length ? prefix + '…' : prefix
+}
 
 function codexTotals(value: unknown): (Tokens & { total: number }) | null {
   const usage = asRecord(value)
@@ -77,6 +87,16 @@ function codexLine(cursor: Cursor, record: Record<string, unknown>): void {
     const id = asString(payload.turn_id)
     if (!id || !cursor.codexTurnId || id === cursor.codexTurnId) cursor.activeTurn = undefined
     return
+  }
+  if (record.type === 'event_msg' && cursor.activeTurn !== undefined) {
+    const item = asRecord(payload.item)
+    const id = asString(payload.turn_id)
+    const content = payload.type === 'user_message' ? payload.message : payload.type === 'item_completed' && item?.type === 'UserMessage' ? item.content : undefined
+    // Keep the initiating input; later steering messages need not be the cause of earlier usage.
+    if (content !== undefined && (!id || id === cursor.codexTurnId)) {
+      const turn = cursor.usage.turns[cursor.activeTurn]
+      turn.promptPreview ??= promptPreview(content) ?? ''
+    }
   }
   if (record.type !== 'event_msg' || payload.type !== 'token_count') return
   const info = asRecord(payload.info)
@@ -126,7 +146,12 @@ function claudeLine(cursor: Cursor, record: Record<string, unknown>): void {
     const at = timeOf(record)
     if (typed && at) {
       cursor.activeTurn = cursor.usage.turns.length
-      cursor.usage.turns.push({ at, model: null })
+      const turn: Turn = { at, model: null }
+      if (!Array.isArray(content) || !content.some((block) => asRecord(block)?.type === 'tool_result')) {
+        const preview = promptPreview(content)
+        if (preview && !/^<(?:system-reminder|local-command-(?:caveat|stdout|stderr)|task-notification)\b/u.test(preview)) turn.promptPreview = preview
+      }
+      cursor.usage.turns.push(turn)
     }
     return
   }

@@ -18,7 +18,10 @@ test('turns Codex cumulative totals into per-call rows and reads only appended l
     file,
     line({ timestamp: '2026-12-01T00:00:00Z', type: 'session_meta', payload: { id: '01a22a07-b9b3-79b1-bb4b-2b49ae3b2a81', cwd: '/repo' } }) +
       line({ timestamp: '2026-12-01T00:00:01Z', type: 'turn_context', payload: { model: 'gpt-6.2-sol', effort: 'medium' } }) +
-      line({ timestamp: '2026-12-01T00:00:01Z', type: 'event_msg', payload: { type: 'task_started' } }) +
+      line({ timestamp: '2026-12-01T00:00:01Z', type: 'event_msg', payload: { type: 'task_started', turn_id: 'first' } }) +
+      line({ type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Injected context' }] } }) +
+      line({ type: 'event_msg', payload: { type: 'item_completed', turn_id: 'previous', item: { type: 'UserMessage', content: [{ type: 'text', text: 'Wrong turn' }] } } }) +
+      line({ type: 'event_msg', payload: { type: 'item_completed', turn_id: 'first', item: { type: 'UserMessage', content: [{ type: 'text', text: '  변경사항\n 확인해줘 ' }, { type: 'local_image', path: '/private/a.png' }] } } }) +
       line({ timestamp: '2026-12-01T00:00:02Z', type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: totals(1000, 800, 50), last_token_usage: totals(1000, 800, 50) } } }) +
       line({ timestamp: '2026-12-01T00:00:03Z', type: 'session_meta', payload: { id: 'parent-meta-repeated', cwd: '/other' } }),
     'utf8'
@@ -29,11 +32,12 @@ test('turns Codex cumulative totals into per-call rows and reads only appended l
   assert.deepEqual(usage?.rows.map((row) => row.tokens), [{ input: 1000, cached: 800, cacheWrite: 0, output: 50 }])
   assert.equal(usage?.rows[0].effort, 'medium')
   assert.equal(usage?.rows[0].turnIndex, 0)
-  assert.deepEqual(usage?.turns, [{ at: Date.parse('2026-12-01T00:00:01Z'), model: 'gpt-6.2-sol' }])
+  assert.deepEqual(usage?.turns, [{ at: Date.parse('2026-12-01T00:00:01Z'), model: 'gpt-6.2-sol', promptPreview: '변경사항 확인해줘' }])
 
   await fs.writeFile(
     file,
     (await fs.readFile(file, 'utf8')) +
+    line({ type: 'event_msg', payload: { type: 'user_message', turn_id: 'first', message: '추가 지시' } }) +
       line({ timestamp: '2026-12-01T00:01:00Z', type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: totals(2500, 2000, 80), last_token_usage: totals(1500, 1200, 30) } } }) +
       line({ timestamp: '2026-12-01T00:02:00Z', type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: totals(400, 300, 10), last_token_usage: totals(400, 300, 10) } } }),
     'utf8'
@@ -47,6 +51,7 @@ test('turns Codex cumulative totals into per-call rows and reads only appended l
     line({ timestamp: '2026-12-01T00:02:01Z', type: 'event_msg', payload: { type: 'task_complete' } }) +
     line({ timestamp: '2026-12-01T00:02:02Z', type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: totals(450, 300, 10) } } }) +
     line({ timestamp: '2026-12-01T00:02:03Z', type: 'event_msg', payload: { type: 'task_started' } }) +
+    line({ type: 'event_msg', payload: { type: 'user_message', message: '🧪'.repeat(96) + 'truncated' } }) +
     line({ timestamp: '2026-12-01T00:02:04Z', type: 'turn_context', payload: { model: 'gpt-6.1-terra', effort: 'high' } }) +
     line({ timestamp: '2026-12-01T00:02:05Z', type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: totals(500, 300, 10) } } }),
     'utf8')
@@ -54,6 +59,7 @@ test('turns Codex cumulative totals into per-call rows and reads only appended l
   assert.deepEqual(usage?.rows.slice(-2).map((row) => [row.turnIndex, row.model, row.effort]), [
     [undefined, 'gpt-6.2-sol', 'medium'], [1, 'gpt-6.1-terra', 'high']
   ])
+  assert.deepEqual(usage?.turns.map((turn) => turn.promptPreview), ['변경사항 확인해줘', '🧪'.repeat(96) + '…'])
 })
 
 test('counts each Claude API message once and folds cache tokens into input', async () => {
@@ -65,8 +71,9 @@ test('counts each Claude API message once and folds cache tokens into input', as
   await fs.writeFile(
     file,
     line({ type: 'ai-title', aiTitle: '리뷰' }) +
-      line({ type: 'user', timestamp: '2026-11-30T23:59:00Z', message: { role: 'user', content: '리뷰해줘' } }) +
+      line({ type: 'user', timestamp: '2026-11-30T23:59:00Z', message: { role: 'user', content: [{ type: 'text', text: '이 변경\n리뷰해줘' }, { type: 'image', source: { data: 'image bytes' } }] } }) +
       line({ type: 'user', timestamp: '2026-11-30T23:59:30Z', message: { role: 'user', content: [{ type: 'tool_result', content: 'ok' }] } }) +
+      line({ type: 'user', timestamp: '2026-11-30T23:59:35Z', isMeta: true, message: { role: 'user', content: 'Injected context' } }) +
       line({ type: 'user', timestamp: '2026-11-30T23:59:40Z', isSidechain: true, message: { role: 'user', content: '서브에이전트 지시' } }) +
       line({ type: 'api-request', params: { model: 'claude-opus-5.5', output_config: { effort: 'high' } } }) +
       line({ type: 'assistant', timestamp: '2026-12-01T00:00:00Z', cwd: '/repo', message: { ...message, content: [{ type: 'thinking' }] } }) +
@@ -80,6 +87,6 @@ test('counts each Claude API message once and folds cache tokens into input', as
   assert.deepEqual(read?.rows.map((row) => row.tokens), [{ input: 1010, cached: 900, cacheWrite: 100, output: 20 }])
   assert.equal(read?.rows[0].effort, 'high')
   assert.equal(read?.rows[0].turnIndex, 0)
-  assert.deepEqual(read?.turns, [{ at: Date.parse('2026-11-30T23:59:00Z'), model: 'claude-opus-5-5' }], 'tool results and sidechain prompts are not turns; the first answer names the model')
+  assert.deepEqual(read?.turns, [{ at: Date.parse('2026-11-30T23:59:00Z'), model: 'claude-opus-5-5', promptPreview: '이 변경 리뷰해줘' }], 'tool results and sidechain prompts are not turns; the first answer names the model')
 })
 

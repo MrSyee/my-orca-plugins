@@ -226,7 +226,8 @@ export function rollUp(files: FileUsage[], titles: Map<string, string>, override
     function bucketOf(index: number) {
       const existing = buckets.get(index)
       if (existing) return existing
-      const bucket = { turn: { at: rootTurns[index].at, usd: 0, requests: 0, models: [] }, models: new Map<string, TurnModelCost>() }
+      const { at, promptPreview } = rootTurns[index]
+      const bucket = { turn: { at, usd: 0, requests: 0, models: [], ...(promptPreview ? { promptPreview } : {}) }, models: new Map<string, TurnModelCost>() }
       buckets.set(index, bucket)
       return bucket
     }

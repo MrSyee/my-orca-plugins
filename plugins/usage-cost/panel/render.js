@@ -354,17 +354,18 @@ function turnDetails({ data, error, limit }, rate) {
   if (!data) return '<div class="turns meta" role="status">턴별 사용량을 불러오는 중…</div>'
   const { turns, unassigned } = data
   const modelLine = (model) => '<div class="sline meta turn-model"><span class="turn-model-name">' + escape(details(model.model, model.effort)) + '</span><span>' + details('요청 ' + model.requests.toLocaleString('ko-KR'), model.priced ? turnMoney(model.usd) : '단가 없음') + '</span></div>'
-  const row = (label, models, total, requests, empty) => {
+  const row = (label, models, total, requests, empty, prompt) => {
     const price = models.some((model) => model.priced) ? details(turnMoney(total), krw(total, rate)) + (models.some((model) => !model.priced) ? ' (일부만)' : '') : models.length ? '단가 없음' : '—'
     const knownSavings = models.filter((model) => model.cacheSavingsUsd !== undefined).length
     const savings = knownSavings ? (cacheSavings(sumSavings(models), total, rate, true) || '캐시 절감 $0.00') + (knownSavings < models.length ? ' (단가 확인분)' : '') : ''
     const meta = details('요청 ' + requests.toLocaleString('ko-KR'), cacheHit(sumCache(models)), savings)
-    return '<div class="turn"><div class="sline"><span class="flabel">' + label + '</span><span class="amount">' + escape(price) + '</span></div><div class="meta">' + escape(meta) + '</div>' + (models.length ? models.map(modelLine).join('') : '<div class="meta">' + empty + '</div>') + '</div>'
+    const preview = prompt === undefined ? '' : '<div class="turn-prompt' + (prompt ? '' : ' meta') + '">' + escape(prompt || '입력 미리보기 없음') + '</div>'
+    return '<div class="turn"><div class="sline"><span class="flabel">' + label + '</span><span class="amount">' + escape(price) + '</span></div>' + preview + '<div class="meta">' + escape(meta) + '</div>' + (models.length ? models.map(modelLine).join('') : '<div class="meta">' + empty + '</div>') + '</div>'
   }
   let html = '<div class="turns"><h2>대화 턴별 추정 비용</h2>'
   if (!turns.length) html += '<p class="note">연결된 대화 턴이 없어요.</p>'
   for (const turn of turns.slice(0, limit)) {
-    html += row(escape(turnTime.format(turn.at)), turn.models, turn.usd, turn.requests, '기록된 모델 요청 없음')
+    html += row(escape(turnTime.format(turn.at)), turn.models, turn.usd, turn.requests, '기록된 모델 요청 없음', turn.promptPreview ?? '')
   }
   if (turns.length > limit) html += '<button class="link" data-more-turns>이전 대화 더 보기 (' + (turns.length - limit).toLocaleString('ko-KR') + '개 남음)</button>'
   if (unassigned.length) {

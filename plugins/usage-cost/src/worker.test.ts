@@ -21,6 +21,7 @@ async function session(home: string, id: string, minutesAgo: number): Promise<vo
     path.join(dir, 'rollout-2026-12-01T10-00-00-' + id + '.jsonl'),
     line({ timestamp: iso(minutesAgo + 1), type: 'session_meta', payload: { id, cwd: '/repo/sub' } }) +
       line({ timestamp: iso(minutesAgo + 1), type: 'event_msg', payload: { type: 'task_started' } }) +
+      line({ timestamp: iso(minutesAgo + 1), type: 'event_msg', payload: { type: 'user_message', message: '테스트 돌려줘' } }) +
       line({ timestamp: iso(minutesAgo + 1), type: 'turn_context', payload: { model: 'gpt-6.2-sol' } }) +
       line({ timestamp: iso(minutesAgo), type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: MILLION, last_token_usage: MILLION } } }),
     'utf8'
@@ -78,7 +79,8 @@ test('falls back to the newest session in the workspace and fetches the rate onc
   assert.ok(Math.abs(day.usd - 2) < 1e-9, 'a picked day sums the sessions of that day')
   assert.equal(day.sessions[0]?.id, A)
   const turns = await worker.request('cost.turns', { agent: 'codex', id: A, period: 'today', day: null })
-  assert.deepEqual(turns, { turns: [{ at: Date.parse(iso(6)), usd: 2, requests: 1, models: [{ model: 'gpt-6.2-sol', effort: null, usd: 2, requests: 1, priced: true, input: 1_000_000, cached: 0, cacheSavingsUsd: 0 }] }], unassigned: [] })
+  assert.deepEqual(turns, { turns: [{ at: Date.parse(iso(6)), usd: 2, requests: 1, promptPreview: '테스트 돌려줘', models: [{ model: 'gpt-6.2-sol', effort: null, usd: 2, requests: 1, priced: true, input: 1_000_000, cached: 0, cacheSavingsUsd: 0 }] }], unassigned: [] })
+  assert.ok(!JSON.stringify(snapshot).includes('테스트 돌려줘'), 'prompt previews are sent only on the detail request')
   assert.deepEqual(await worker.request('cost.turns', { agent: 'codex', id: A, period: 'date', day: snapshot.day }), turns)
   assert.deepEqual(await worker.request('cost.turns', { agent: 'codex', id: A, period: 'yesterday', day: null }), { turns: [], unassigned: [] })
   assert.equal((await worker.request('cost.day', { day: '2000-01-01' })).sessions.length, 0)
