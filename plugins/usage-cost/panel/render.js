@@ -153,13 +153,13 @@ const details = (...parts) => parts.filter(Boolean).join(' · ')
 
 const sumSavings = (models) => models.reduce((sum, model) => sum + (model.cacheSavingsUsd ?? 0), 0)
 
-function cacheSavings(value, cost, rate) {
+function cacheSavings(value, cost, rate, showSmall = false) {
   const magnitude = Math.abs(value)
-  if (!Number.isFinite(magnitude) || magnitude < 0.005) return ''
+  if (!Number.isFinite(magnitude) || magnitude === 0 || (!showSmall && magnitude < 0.005)) return ''
   const won = krw(magnitude, rate)
   const baseline = cost + value
   const percent = Number.isFinite(baseline) && baseline > 0 ? ' · ' + share(magnitude, baseline) : ''
-  return '캐시로 ' + usd(magnitude) + (won ? ' (' + won + ')' : '') + percent + (value > 0 ? ' 절감' : ' 추가 비용')
+  return '캐시로 ' + (showSmall ? turnMoney(magnitude) : usd(magnitude)) + (won ? ' (' + won + ')' : '') + percent + (value > 0 ? ' 절감' : ' 추가 비용')
 }
 
 /** The legend with each model's amount, for a single total such as today. */
@@ -356,7 +356,10 @@ function turnDetails({ data, error, limit }, rate) {
   const modelLine = (model) => '<div class="sline meta turn-model"><span class="turn-model-name">' + escape(details(model.model, model.effort)) + '</span><span>' + details('요청 ' + model.requests.toLocaleString('ko-KR'), model.priced ? turnMoney(model.usd) : '단가 없음') + '</span></div>'
   const row = (label, models, total, requests, empty) => {
     const price = models.some((model) => model.priced) ? details(turnMoney(total), krw(total, rate)) + (models.some((model) => !model.priced) ? ' (일부만)' : '') : models.length ? '단가 없음' : '—'
-    return '<div class="turn"><div class="sline"><span class="flabel">' + label + '</span><span class="amount">' + escape(price) + '</span></div><div class="meta">요청 ' + requests.toLocaleString('ko-KR') + '</div>' + (models.length ? models.map(modelLine).join('') : '<div class="meta">' + empty + '</div>') + '</div>'
+    const knownSavings = models.filter((model) => model.cacheSavingsUsd !== undefined).length
+    const savings = knownSavings ? (cacheSavings(sumSavings(models), total, rate, true) || '캐시 절감 $0.00') + (knownSavings < models.length ? ' (단가 확인분)' : '') : ''
+    const meta = details('요청 ' + requests.toLocaleString('ko-KR'), cacheHit(sumCache(models)), savings)
+    return '<div class="turn"><div class="sline"><span class="flabel">' + label + '</span><span class="amount">' + escape(price) + '</span></div><div class="meta">' + escape(meta) + '</div>' + (models.length ? models.map(modelLine).join('') : '<div class="meta">' + empty + '</div>') + '</div>'
   }
   let html = '<div class="turns"><h2>대화 턴별 추정 비용</h2>'
   if (!turns.length) html += '<p class="note">연결된 대화 턴이 없어요.</p>'

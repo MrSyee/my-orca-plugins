@@ -109,13 +109,16 @@ test('only the selected session expands into model costs and unassigned requests
   const collapsed = render(snapshot, ui, NOW)
   assert.ok(collapsed.includes('data-session="a" data-agent="codex" aria-expanded="false"'))
   assert.ok(!collapsed.includes('대화 턴별 추정 비용'))
-  const model = { model: 'gpt-6.1-terra', effort: 'high', usd: 0.007, requests: 2, priced: true }
-  const turn = { at: NOW, usd: model.usd, requests: 3, models: [model, { model: '<unknown>', effort: null, usd: 0, requests: 1, priced: false }] }
-  const expanded = render(snapshot, { ...ui, openSession: { agent: 'codex', id: 'a', data: { turns: [turn, turn], unassigned: [model] }, limit: 1 } }, NOW)
+  const model = { model: 'gpt-6.1-terra', effort: 'high', usd: 0.007, requests: 2, priced: true, input: 900, cached: 900, cacheSavingsUsd: 0.001 }
+  const turn = { at: NOW, usd: model.usd, requests: 3, models: [model, { model: '<unknown>', effort: null, usd: 0, requests: 1, priced: false, input: 100, cached: 0 }] }
+  const unassigned = { ...model, input: 100, cached: 0, usd: 0.01, cacheSavingsUsd: -0.002 }
+  const expanded = render(snapshot, { ...ui, openSession: { agent: 'codex', id: 'a', data: { turns: [turn, turn], unassigned: [unassigned] }, limit: 1 } }, NOW)
   assert.ok(expanded.includes('data-session="a" data-agent="codex" aria-expanded="true"'))
   assert.ok(expanded.includes('gpt-6.1-terra · high'))
   assert.ok(expanded.includes('요청 2 · $0.0070'))
   assert.ok(expanded.includes('$0.0070 · ₩10 (일부만)'))
+  assert.ok(expanded.includes('요청 3 · 캐시 히트 90% · 캐시로 $0.0010 (₩1) · 12.5% 절감 (단가 확인분)'))
+  assert.ok(expanded.includes('캐시 히트 0% · 캐시로 $0.0020 (₩3) · 25.0% 추가 비용'))
   assert.ok(expanded.includes('&lt;unknown&gt;') && expanded.includes('단가 없음'))
   assert.ok(expanded.includes('이전 대화 더 보기 (1개 남음)'))
   assert.ok(expanded.includes('턴 미분류'))

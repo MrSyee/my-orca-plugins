@@ -243,9 +243,12 @@ export function rollUp(files: FileUsage[], titles: Map<string, string>, override
         const bucket = own && row.turnIndex !== undefined && rootTurns[row.turnIndex] ? bucketOf(row.turnIndex) : null
         const models = bucket?.models ?? unassigned
         const id = JSON.stringify([row.model, row.effort])
-        const model = models.get(id) ?? { model: row.model, effort: row.effort, usd: 0, requests: 0, priced: row.priced }
+        const model = models.get(id) ?? { model: row.model, effort: row.effort, usd: 0, requests: 0, priced: row.priced, input: 0, cached: 0 }
         model.usd += row.usd
         model.requests += 1
+        model.input += row.tokens.input
+        model.cached += row.tokens.cached
+        addSavings(model, row.cacheSavingsUsd)
         models.set(id, model)
         if (bucket) {
           bucket.turn.usd += row.usd

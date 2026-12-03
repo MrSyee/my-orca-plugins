@@ -40,7 +40,7 @@ export type PeriodCost = { usd: number; byModel: ModelCost[]; sessions: SessionC
 
 export type PeriodKey = 'today' | 'yesterday' | 'week' | 'all'
 
-export type TurnModelCost = { model: string; effort: string | null; usd: number; requests: number; priced: boolean }
+export type TurnModelCost = { model: string; effort: string | null; usd: number; requests: number; priced: boolean; input: number; cached: number; cacheSavingsUsd?: number }
 export type TurnCost = { at: number; usd: number; requests: number; models: TurnModelCost[] }
 export type SessionTurns = { turns: TurnCost[]; unassigned: TurnModelCost[] }
 

@@ -78,7 +78,7 @@ test('falls back to the newest session in the workspace and fetches the rate onc
   assert.ok(Math.abs(day.usd - 2) < 1e-9, 'a picked day sums the sessions of that day')
   assert.equal(day.sessions[0]?.id, A)
   const turns = await worker.request('cost.turns', { agent: 'codex', id: A, period: 'today', day: null })
-  assert.deepEqual(turns, { turns: [{ at: Date.parse(iso(6)), usd: 2, requests: 1, models: [{ model: 'gpt-6.2-sol', effort: null, usd: 2, requests: 1, priced: true }] }], unassigned: [] })
+  assert.deepEqual(turns, { turns: [{ at: Date.parse(iso(6)), usd: 2, requests: 1, models: [{ model: 'gpt-6.2-sol', effort: null, usd: 2, requests: 1, priced: true, input: 1_000_000, cached: 0, cacheSavingsUsd: 0 }] }], unassigned: [] })
   assert.deepEqual(await worker.request('cost.turns', { agent: 'codex', id: A, period: 'date', day: snapshot.day }), turns)
   assert.deepEqual(await worker.request('cost.turns', { agent: 'codex', id: A, period: 'yesterday', day: null }), { turns: [], unassigned: [] })
   assert.equal((await worker.request('cost.day', { day: '2000-01-01' })).sessions.length, 0)

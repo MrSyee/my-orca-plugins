@@ -128,6 +128,30 @@ test('turns keep only requests in the selected window and reconcile with the ses
   assert.equal(sum.reduce((total, entry) => total + entry.usd, 0), session.usd)
 })
 
+test('turns carry cache reads, net savings and cache-write premiums without mixing in unassigned calls', () => {
+  const [parent, child] = files
+  const rollup = rollUp([{
+    ...parent,
+    rows: [
+      { at: day.start - 1, turnIndex: 1, model: 'gpt-6.2-sol', effort: 'high', tokens: tokens(1_000_000, 1_000_000, 0) },
+      { at: day.start + 1, turnIndex: 1, model: 'gpt-6.2-sol', effort: 'high', tokens: tokens(1_000_000, 800_000, 0) },
+      { at: day.start + 2, turnIndex: 1, model: 'gpt-6.2-sol', effort: 'high', tokens: tokens(200_000, 0, 0) },
+      { at: day.start + 3, turnIndex: 1, model: 'claude-opus-5.5', effort: null, tokens: { ...tokens(200_000, 0, 0), cacheWrite: 100_000 } },
+      { at: day.start + 4, turnIndex: 1, model: 'unknown', effort: null, tokens: tokens(100, 50, 0) }
+    ]
+  }, child], new Map())
+  const result = rollup.turns('codex:parent', day)
+  const turn = result.turns.find((entry) => entry.requests === 4)
+  assert.ok(turn)
+  assert.deepEqual(turn.models.map(({ model, input, cached }) => [model, input, cached]), [
+    ['claude-opus-5.5', 200_000, 0], ['gpt-6.2-sol', 1_200_000, 800_000], ['unknown', 100, 50]
+  ])
+  assert.ok(Math.abs((turn.models[0].cacheSavingsUsd ?? 0) + 0.1) < 1e-9)
+  assert.ok(Math.abs((turn.models[1].cacheSavingsUsd ?? 0) - 1.52) < 1e-9)
+  assert.equal(turn.models[2].cacheSavingsUsd, undefined)
+  assert.equal(result.unassigned[0].input, 1_000_000)
+})
+
 test('preserves cache reads and total input in daily and session shares', () => {
   const withCache = files.map((file) => ({
     ...file,
