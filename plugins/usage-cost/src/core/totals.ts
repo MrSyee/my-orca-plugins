@@ -1,6 +1,6 @@
 // Sums usage rows into per-period totals, per model and per top-level session.
-import type { DayCost, ModelCost, ModelShare, PeriodCost, SessionCost, Tokens } from '../protocol'
-import { costOf, normalizeModel, priceOf, type Price } from './prices'
+import type { DayCost, ModelCost, ModelShare, PeriodCost, SessionCost, SessionTurns, Tokens, TurnCost, TurnModelCost } from '../protocol'
+import { cacheSavingsOf, costOf, listRatesOf, normalizeModel, priceOf, type Price } from './prices'
 import type { FileUsage } from './usage'
 
 export type Day = { key: string; start: number; end: number }
@@ -51,16 +51,23 @@ export function projectOf(cwd: string | null): string {
 const shares = (map: Map<string, ModelShare>): ModelShare[] => [...map.values()].sort((a, b) => b.usd - a.usd)
 
 const shareOf = (map: Map<string, ModelShare>, model: string): ModelShare => {
-  const entry = map.get(model) ?? { model, usd: 0, requests: 0, tokens: 0, turns: 0 }
+  const entry = map.get(model) ?? { model, usd: 0, requests: 0, tokens: 0, turns: 0, input: 0, cached: 0 }
   map.set(model, entry)
   return entry
 }
 
-function addShare(map: Map<string, ModelShare>, model: string, usd: number, tokens: number): void {
-  const entry = shareOf(map, model)
-  entry.usd += usd
+function addShare(map: Map<string, ModelShare>, row: { model: string; usd: number; tokens: Tokens; cacheSavingsUsd?: number }): void {
+  const entry = shareOf(map, row.model)
+  entry.usd += row.usd
   entry.requests += 1
-  entry.tokens += tokens
+  entry.tokens += tokensOf(row.tokens)
+  entry.input += row.tokens.input
+  entry.cached += row.tokens.cached
+  addSavings(entry, row.cacheSavingsUsd)
+}
+
+function addSavings(entry: { cacheSavingsUsd?: number }, savings: number | undefined): void {
+  if (savings !== undefined) entry.cacheSavingsUsd = (entry.cacheSavingsUsd ?? 0) + savings
 }
 
 const tokensOf = (tokens: Tokens) => tokens.input + tokens.output
@@ -72,6 +79,7 @@ export type Rollup = {
   sessionTotals: Map<string, number>
   unpriced: string[]
   period: (window: Window) => PeriodCost
+  turns: (key: string, window: Window) => SessionTurns
   /** count local days ending with today, every session added together. */
   daily: (today: Day, count: number) => DayCost[]
 }
@@ -96,7 +104,8 @@ export function rollUp(files: FileUsage[], titles: Map<string, string>, override
     rows: file.rows.map((row) => {
       const price = priceOf(row.model, overrides)
       if (!price) unpriced.add(normalizeModel(row.model))
-      return { ...row, model: normalizeModel(row.model), usd: price ? costOf(row.tokens, price) : 0, priced: price !== null }
+      return { ...row, model: normalizeModel(row.model), usd: price ? costOf(row.tokens, price) : 0, priced: price !== null,
+        cacheSavingsUsd: price ? cacheSavingsOf(row.tokens, price) : undefined }
     })
   }))
 
@@ -123,10 +132,11 @@ export function rollUp(files: FileUsage[], titles: Map<string, string>, override
         if (row.at < window.start || row.at >= window.end) continue
         touched = true
         usd += row.usd
-        const model = models.get(row.model) ?? { model: row.model, usd: 0, tokens: { input: 0, cached: 0, cacheWrite: 0, output: 0 }, priced: row.priced, requests: 0 }
+        const model = models.get(row.model) ?? { model: row.model, usd: 0, tokens: { input: 0, cached: 0, cacheWrite: 0, output: 0 }, priced: row.priced, requests: 0, listRates: listRatesOf(row.model) }
         model.usd += row.usd
         model.requests += 1
         add(model.tokens, row.tokens)
+        addSavings(model, row.cacheSavingsUsd)
         models.set(row.model, model)
         const session = sessions.get(top) ?? {
           agent: topFile.agent,
@@ -151,7 +161,7 @@ export function rollUp(files: FileUsage[], titles: Map<string, string>, override
         session.lastAt = Math.max(session.lastAt, row.at)
         sessions.set(top, session)
         const perModel = sessionModels.get(top) ?? new Map<string, ModelShare>()
-        addShare(perModel, row.model, row.usd, tokensOf(row.tokens))
+        addShare(perModel, row)
         sessionModels.set(top, perModel)
       }
       if (touched && file.parent) subagents.set(top, (subagents.get(top) ?? 0) + 1)
@@ -194,7 +204,7 @@ export function rollUp(files: FileUsage[], titles: Map<string, string>, override
         const entry = days[Math.floor((row.at - first) / 86_400_000)]
         entry.usd += row.usd
         entry.requests += 1
-        addShare(entry.models, row.model, row.usd, tokensOf(row.tokens))
+        addShare(entry.models, row)
       }
       // Subagent prompts come from their parent, not the user.
       if (file.parent && byKey.has(file.agent + ':' + file.parent)) continue
@@ -208,6 +218,48 @@ export function rollUp(files: FileUsage[], titles: Map<string, string>, override
     return days.map((entry) => ({ day: entry.day, usd: entry.usd, turns: entry.turns, requests: entry.requests, byModel: shares(entry.models) }))
   }
 
-  return { topOf, sessionTotals, unpriced: [...unpriced].sort(), period, daily }
+  function turns(key: string, window: Window): SessionTurns {
+    const rootTurns = byKey.get(key)?.turns ?? []
+    const inWindow = (at: number) => at >= window.start && at < window.end
+    const buckets = new Map<number, { turn: TurnCost; models: Map<string, TurnModelCost> }>()
+    const unassigned = new Map<string, TurnModelCost>()
+    function bucketOf(index: number) {
+      const existing = buckets.get(index)
+      if (existing) return existing
+      const bucket = { turn: { at: rootTurns[index].at, usd: 0, requests: 0, models: [] }, models: new Map<string, TurnModelCost>() }
+      buckets.set(index, bucket)
+      return bucket
+    }
+    // Include prompts without calls, and overnight turns with calls inside this window.
+    rootTurns.forEach((turn, index) => {
+      if (inWindow(turn.at)) bucketOf(index)
+    })
+    for (const { file, top, rows } of priced) {
+      if (top !== key) continue
+      const own = file.agent + ':' + file.id === key
+      for (const row of rows) {
+        if (!inWindow(row.at)) continue
+        // A parent session ID alone doesn't identify the turn that spawned a worker.
+        const bucket = own && row.turnIndex !== undefined && rootTurns[row.turnIndex] ? bucketOf(row.turnIndex) : null
+        const models = bucket?.models ?? unassigned
+        const id = JSON.stringify([row.model, row.effort])
+        const model = models.get(id) ?? { model: row.model, effort: row.effort, usd: 0, requests: 0, priced: row.priced }
+        model.usd += row.usd
+        model.requests += 1
+        models.set(id, model)
+        if (bucket) {
+          bucket.turn.usd += row.usd
+          bucket.turn.requests += 1
+        }
+      }
+    }
+    const ordered = (models: Map<string, TurnModelCost>) => [...models.values()].sort((a, b) => b.usd - a.usd || b.requests - a.requests)
+    return {
+      turns: [...buckets.values()].map(({ turn, models }) => ({ ...turn, models: ordered(models) })).sort((a, b) => b.at - a.at),
+      unassigned: ordered(unassigned)
+    }
+  }
+
+  return { topOf, sessionTotals, unpriced: [...unpriced].sort(), period, daily, turns }
 }
 

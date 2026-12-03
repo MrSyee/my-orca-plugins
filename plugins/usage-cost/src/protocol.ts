@@ -3,10 +3,13 @@
 export type Tokens = { input: number; cached: number; cacheWrite: number; output: number }
 
 /** requests: API calls made with the model. */
-export type ModelCost = { model: string; usd: number; tokens: Tokens; priced: boolean; requests: number }
+export type ModelCost = { model: string; usd: number; tokens: Tokens; priced: boolean; requests: number; cacheSavingsUsd?: number; listRates?: ListRates }
 
-/** tokens: input (cache included) plus output. turns: prompts the model answered first. */
-export type ModelShare = { model: string; usd: number; requests: number; tokens: number; turns: number }
+/** Published base API rates in USD per million tokens, separate from the estimate. */
+export type ListRates = { input: number; cached: number; output: number }
+
+/** tokens: input (cache included) plus output. cached: input tokens read from cache. */
+export type ModelShare = { model: string; usd: number; requests: number; tokens: number; turns: number; input: number; cached: number; cacheSavingsUsd?: number }
 
 export type SessionCost = {
   agent: 'codex' | 'claude'
@@ -35,7 +38,11 @@ export type SessionCost = {
 
 export type PeriodCost = { usd: number; byModel: ModelCost[]; sessions: SessionCost[] }
 
-export type PeriodKey = 'today' | 'week' | 'all'
+export type PeriodKey = 'today' | 'yesterday' | 'week' | 'all'
+
+export type TurnModelCost = { model: string; effort: string | null; usd: number; requests: number; priced: boolean }
+export type TurnCost = { at: number; usd: number; requests: number; models: TurnModelCost[] }
+export type SessionTurns = { turns: TurnCost[]; unassigned: TurnModelCost[] }
 
 /** One local day, every session added together. */
 export type DayCost = { day: string; usd: number; turns: number; requests: number; byModel: ModelShare[] }
@@ -46,7 +53,7 @@ export type CostSnapshot = {
   workspace: { name: string; path: string } | null
   /** The session the status bar shows: Orca's terminal agent in the focused workspace, else its newest. */
   current: (SessionCost & { today: number; how: 'terminal' | 'newest' }) | null
-  /** today: the local day. week: the last 7 days. all: everything read (sessions active in the last 14 days). */
+  /** today and yesterday: local calendar days. week: the last 7 days. all: everything read. */
   periods: Record<PeriodKey, PeriodCost>
   /** The last 14 local days, oldest first, including days with no use. */
   days: DayCost[]
@@ -61,6 +68,7 @@ declare module 'orca' {
     'cost.refresh': { output: CostSnapshot }
     /** One local day (YYYY-MM-DD) inside the read range, every session in it. */
     'cost.day': { input: { day: string }; output: PeriodCost }
+    'cost.turns': { input: { agent: SessionCost['agent']; id: string; period: PeriodKey | 'date'; day: string | null }; output: SessionTurns }
   }
   interface PluginPanelEvents {
     'cost.changed': CostSnapshot

@@ -1,6 +1,6 @@
 // List prices per 1M tokens (USD), from each vendor's docs as of 2026-11-26.
 // These convert token counts to an API-list estimate; subscription billing (Copilot) differs.
-import type { Tokens } from '../protocol'
+import type { ListRates, Tokens } from '../protocol'
 
 export type Price = { in: number; out: number; read: number; write: number }
 
@@ -36,11 +36,45 @@ export function priceOf(model: string, overrides: Record<string, Price> = {}): P
   return overrides[name] ?? PRICES[name] ?? null
 }
 
+// Standard base rates checked 2026-12-02. Keep display-only differences separate
+// so the cost estimate does not change until its billing assumptions are updated.
+// https://developers.openai.com/api/docs/pricing
+// https://platform.claude.com/docs/en/about-claude/pricing
+// https://ai.google.dev/gemini-api/docs/pricing
+const LIST_RATES: Readonly<Record<string, ListRates>> = {
+  'gpt-6.2-astra': { input: 8, cached: 0.4, output: 40 },
+  'gpt-6.2-sol': { input: 2, cached: 0.1, output: 10 },
+  'gpt-6.1-sol': { input: 2, cached: 0.1, output: 10 },
+  'gpt-6.1-terra': { input: 1, cached: 0.05, output: 5 },
+  'gpt-6-luna': { input: 0.1, cached: 0.01, output: 0.5 },
+  'gpt-5.6-sol': { input: 5, cached: 0.5, output: 30 },
+  'gpt-5.6-luna': { input: 0.2, cached: 0.02, output: 1.2 },
+  'claude-fable-5.2': { input: 8, cached: 0.2, output: 40 },
+  'claude-opus-5.5': { input: 4, cached: 0.2, output: 20 },
+  'claude-sonnet-5.5': { input: 2, cached: 0.1, output: 10 },
+  'claude-haiku-5.5': { input: 0.1, cached: 0.01, output: 0.5 },
+  'gemini-4-carbon': { input: 4, cached: 0.2, output: 20 },
+  'gemini-4-neon': { input: 3, cached: 0.15, output: 15 },
+  'gemini-4-hydrogen': { input: 1.5, cached: 0.075, output: 7.5 }
+}
+
+export function listRatesOf(model: string): ListRates | undefined {
+  const name = normalizeModel(model)
+  return Object.hasOwn(LIST_RATES, name) ? LIST_RATES[name] : undefined
+}
+
 /** USD for one bundle of tokens. input includes cached and cacheWrite tokens. */
 export function costOf(tokens: Tokens, price: Price): number {
   const fresh = Math.max(0, tokens.input - tokens.cached - tokens.cacheWrite)
   return (
     (fresh * price.in + tokens.cached * price.in * price.read + tokens.cacheWrite * price.in * price.write + tokens.output * price.out) / 1e6
   )
+}
+
+/** Net difference from charging those input tokens at the normal input rate. */
+export function cacheSavingsOf(tokens: Tokens, price: Price): number {
+  const normalInput = tokens.input * price.in / 1e6
+  const cachedInput = costOf({ ...tokens, output: 0 }, price)
+  return normalInput - cachedInput
 }
 

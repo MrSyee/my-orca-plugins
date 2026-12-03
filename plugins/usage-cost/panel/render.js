@@ -4,6 +4,7 @@ const HUES = ['sky', 'lavender', 'mint', 'peach', 'pink', 'aqua', 'sage', 'coral
 
 export const PERIODS = [
   ['today', '오늘'],
+  ['yesterday', '어제'],
   ['week', '7일'],
   ['all', '최근 14일'],
   ['date', '날짜별']
@@ -136,6 +137,31 @@ export function countsOf(item) {
   return parts.join(' · ')
 }
 
+function cacheHit({ input, cached }) {
+  return input > 0 && Number.isFinite(cached) ? '캐시 히트 ' + Math.round(cached / input * 100) + '%' : ''
+}
+
+function sumCache(models) {
+  return models.reduce((sum, model) => {
+    sum.input += model.input ?? 0
+    sum.cached += model.cached ?? 0
+    return sum
+  }, { input: 0, cached: 0 })
+}
+
+const details = (...parts) => parts.filter(Boolean).join(' · ')
+
+const sumSavings = (models) => models.reduce((sum, model) => sum + (model.cacheSavingsUsd ?? 0), 0)
+
+function cacheSavings(value, cost, rate) {
+  const magnitude = Math.abs(value)
+  if (!Number.isFinite(magnitude) || magnitude < 0.005) return ''
+  const won = krw(magnitude, rate)
+  const baseline = cost + value
+  const percent = Number.isFinite(baseline) && baseline > 0 ? ' · ' + share(magnitude, baseline) : ''
+  return '캐시로 ' + usd(magnitude) + (won ? ' (' + won + ')' : '') + percent + (value > 0 ? ' 절감' : ' 추가 비용')
+}
+
 /** The legend with each model's amount, for a single total such as today. */
 function amountLegend(models, hues) {
   const parts = models.filter((model) => model.usd > 0)
@@ -168,6 +194,8 @@ function today(snapshot, hues, now) {
   let html = '<section class="block today-card"><div class="fline"><span class="flabel">오늘 ' + escape(snapshot.day.slice(5).replace('-', '/')) + '</span>' + amount(period.usd, rate, true) + '</div>'
   html += modelBar(period.byModel, period.usd, hues, '오늘 모델별 비율')
   html += amountLegend(period.byModel, hues)
+  const savings = cacheSavings(sumSavings(period.byModel), period.usd, rate)
+  if (savings) html += '<div class="meta">' + escape(savings) + '</div>'
   const meta = [entry ? countsOf(entry) : '', snapshot.rate ? '환율 ₩' + Math.round(snapshot.rate.krw).toLocaleString('ko-KR') : '환율을 아직 받지 못했어요', '갱신 ' + ago(snapshot.generatedAt, now)]
   return html + '<div class="meta">' + escape(meta.filter(Boolean).join(' · ')) + '</div></section>'
 }
@@ -252,16 +280,18 @@ export function daily(snapshot, hues, ui) {
   html += '<section class="block"><h2>' + escape(dayName(picked.day, snapshot.day)) + ' · 모델별</h2>'
   html += '<div class="donut-wrap">' + donut(picked.byModel, picked.usd, hues, dayName(picked.day, snapshot.day) + ' 모델별 비율')
   // The whole day shows by default; hovering a slice swaps in that model's figures.
-  html += '<div class="donut-sum"><div class="detail shown" data-detail="">' + amount(picked.usd, rate, true) + '<div class="meta">' + escape(countsOf(picked) || '사용 없음') + '</div></div>'
+  html += '<div class="donut-sum"><div class="detail shown" data-detail="">' + amount(picked.usd, rate, true) + '<div class="meta">' + escape(details(countsOf(picked), cacheHit(sumCache(picked.byModel)), cacheSavings(sumSavings(picked.byModel), picked.usd, rate)) || '사용 없음') + '</div></div>'
   for (const model of picked.byModel.filter((item) => item.usd > 0)) {
     html += '<div class="detail" data-detail="' + escape(model.model) + '"><div class="dname"><span class="dot hue-' + (hues[model.model] ?? 'idle') + '"></span>' + escape(model.model) + ' <span class="share">' + share(model.usd, picked.usd) + '</span></div>'
     html += amount(model.usd, rate, true)
-    html += '<div class="meta">대화 ' + (model.turns ?? 0).toLocaleString('en-US') + ' · 토큰 ' + compact(model.tokens ?? 0) + ' · 요청 ' + (model.requests ?? 0).toLocaleString('en-US') + '</div></div>'
+    const meta = details('대화 ' + (model.turns ?? 0).toLocaleString('en-US'), '토큰 ' + compact(model.tokens ?? 0), '요청 ' + (model.requests ?? 0).toLocaleString('en-US'), cacheHit(model), cacheSavings(model.cacheSavingsUsd, model.usd, rate))
+    html += '<div class="meta">' + escape(meta) + '</div></div>'
   }
   html += '</div></div>'
   html += '<div class="rows">'
   for (const model of picked.byModel.filter((item) => item.usd > 0)) {
-    html += '<div class="mrow pick" data-model="' + escape(model.model) + '"><span class="dot hue-' + (hues[model.model] ?? 'idle') + '"></span><span class="mname">' + escape(model.model) + ' <span class="share">' + share(model.usd, picked.usd) + ' · 요청 ' + model.requests.toLocaleString('en-US') + '</span></span>' + amount(model.usd, rate, false) + '</div>'
+    const meta = details(share(model.usd, picked.usd), '요청 ' + model.requests.toLocaleString('en-US'), cacheHit(model))
+    html += '<div class="mrow pick" data-model="' + escape(model.model) + '"><span class="dot hue-' + (hues[model.model] ?? 'idle') + '"></span><span class="mname">' + escape(model.model) + ' <span class="share">' + escape(meta) + '</span></span>' + amount(model.usd, rate, false) + '</div>'
   }
   return html + '</div></section>'
 }
@@ -316,6 +346,31 @@ function headline(value, measure, rate) {
   return '<span class="amount">' + value.toLocaleString('en-US') + '</span><span class="won">대화</span>'
 }
 
+const turnTime = new Intl.DateTimeFormat('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+const turnMoney = (value) => value > 0 && value < 0.01 ? unitCost(value) : usd(value)
+
+function turnDetails({ data, error, limit }, rate) {
+  if (error) return '<div class="turns meta" role="status">턴별 사용량을 불러오지 못했어요. 세션을 접었다 다시 열어 주세요.</div>'
+  if (!data) return '<div class="turns meta" role="status">턴별 사용량을 불러오는 중…</div>'
+  const { turns, unassigned } = data
+  const modelLine = (model) => '<div class="sline meta turn-model"><span class="turn-model-name">' + escape(details(model.model, model.effort)) + '</span><span>' + details('요청 ' + model.requests.toLocaleString('ko-KR'), model.priced ? turnMoney(model.usd) : '단가 없음') + '</span></div>'
+  const row = (label, models, total, requests, empty) => {
+    const price = models.some((model) => model.priced) ? details(turnMoney(total), krw(total, rate)) + (models.some((model) => !model.priced) ? ' (일부만)' : '') : models.length ? '단가 없음' : '—'
+    return '<div class="turn"><div class="sline"><span class="flabel">' + label + '</span><span class="amount">' + escape(price) + '</span></div><div class="meta">요청 ' + requests.toLocaleString('ko-KR') + '</div>' + (models.length ? models.map(modelLine).join('') : '<div class="meta">' + empty + '</div>') + '</div>'
+  }
+  let html = '<div class="turns"><h2>대화 턴별 추정 비용</h2>'
+  if (!turns.length) html += '<p class="note">연결된 대화 턴이 없어요.</p>'
+  for (const turn of turns.slice(0, limit)) {
+    html += row(escape(turnTime.format(turn.at)), turn.models, turn.usd, turn.requests, '기록된 모델 요청 없음')
+  }
+  if (turns.length > limit) html += '<button class="link" data-more-turns>이전 대화 더 보기 (' + (turns.length - limit).toLocaleString('ko-KR') + '개 남음)</button>'
+  if (unassigned.length) {
+    html += row('턴 미분류', unassigned, unassigned.reduce((sum, model) => sum + model.usd, 0), unassigned.reduce((sum, model) => sum + model.requests, 0))
+    html += '<p class="note">서브에이전트 등 어느 턴에 속했는지 확인할 수 없는 요청이에요.</p>'
+  }
+  return html + '</div>'
+}
+
 /** Sessions grouped by project, biggest project first in the chosen measure, each with its model bar and counts. */
 export function sessions(snapshot, period, hues, ui, now) {
   const list = period.sessions
@@ -333,8 +388,8 @@ export function sessions(snapshot, period, hues, ui, now) {
     for (const key of ['usd', 'tokens', 'turns', 'requests']) group[key] += session[key] ?? 0
     group.sessions.push(session)
     for (const model of session.byModel ?? []) {
-      const entry = group.models.get(model.model) ?? { model: model.model, usd: 0, tokens: 0, turns: 0 }
-      for (const key of ['usd', 'tokens', 'turns']) entry[key] += model[key] ?? 0
+      const entry = group.models.get(model.model) ?? { model: model.model, usd: 0, tokens: 0, turns: 0, input: 0, cached: 0 }
+      for (const key of ['usd', 'tokens', 'turns', 'input', 'cached']) entry[key] += model[key] ?? 0
       group.models.set(model.model, entry)
     }
     groups.set(name, group)
@@ -350,18 +405,22 @@ export function sessions(snapshot, period, hues, ui, now) {
     html += '<section class="block project"><div class="sline"><span class="pname">' + escape(group.name) + '</span>' + headline(valueOf(group), measure, rate) + '</div>'
     html += modelBar(models, valueOf(group), hues, group.name + ' 모델별 ' + unit + ' 비율', measure)
     const counts = measure === 'usd' ? countsOf(group) : [usd(group.usd), measure === 'turns' ? compact(group.tokens) + ' 토큰' : countsOf(group)].join(' · ')
-    html += '<div class="meta">세션 ' + group.sessions.length + ' · ' + escape(counts) + '</div><div class="rows">'
+    const savings = group.sessions.reduce((sum, session) => sum + sumSavings(session.byModel ?? []), 0)
+    html += '<div class="meta">' + escape(details('세션 ' + group.sessions.length, counts, cacheHit(sumCache(models)), cacheSavings(savings, group.usd, rate))) + '</div><div class="rows">'
     const ordered = [...group.sessions].sort(rank)
     const shown = open.has(group.name) ? ordered : ordered.slice(0, PER_PROJECT)
     for (const session of shown) {
       const mine = snapshot.current && snapshot.current.agent === session.agent && snapshot.current.id === session.id
+      const expanded = ui.openSession?.agent === session.agent && ui.openSession?.id === session.id
       html += '<div class="srow' + (mine ? ' mine' : '') + '">'
-      html += '<div class="sline"><span class="sname">' + escape(nameOf(session)) + '</span>' + headline(valueOf(session), measure, rate) + '</div>'
+      html += '<button type="button" class="sline session-toggle" data-session="' + escape(session.id) + '" data-agent="' + escape(session.agent) + '" aria-expanded="' + expanded + '"><span class="chevron" aria-hidden="true">' + (expanded ? '▾' : '▸') + '</span><span class="sname">' + escape(nameOf(session)) + '</span>' + headline(valueOf(session), measure, rate) + '</button>'
       html += modelBar(session.byModel ?? [], valueOf(session), hues, nameOf(session) + ' 모델별 ' + unit + ' 비율', measure)
       const whole = ui.period !== 'all' && session.total > session.usd + 0.005 ? '세션 전체 ' + usd(session.total) : null
       const others = measure === 'usd' ? [countsOf(session), whole] : measure === 'tokens' ? [usd(session.usd), countsOf(session)] : [usd(session.usd), compact(session.tokens ?? 0) + ' 토큰', session.requests ? '요청 ' + session.requests.toLocaleString('en-US') : null]
-      const rest = [...others, session.subagents ? '서브에이전트 ' + session.subagents : null, ago(session.lastAt, now)].filter(Boolean).join(' · ')
-      html += '<div class="meta"><span class="run">' + escape(runOf(session)) + '</span> · ' + escape(rest) + '</div></div>'
+      const rest = details(...others, cacheHit(sumCache(session.byModel ?? [])), session.subagents ? '서브에이전트 ' + session.subagents : null, ago(session.lastAt, now))
+      html += '<div class="meta"><span class="run">' + escape(runOf(session)) + '</span> · ' + escape(rest) + '</div>'
+      if (expanded) html += turnDetails(ui.openSession, rate)
+      html += '</div>'
     }
     html += '</div>'
     if (group.sessions.length > shown.length) html += '<button class="link" data-project="' + escape(group.name) + '">나머지 ' + (group.sessions.length - shown.length) + '개 보기</button>'
@@ -370,10 +429,12 @@ export function sessions(snapshot, period, hues, ui, now) {
   return html
 }
 
-/** Small per-request costs keep two significant digits: $0.0021. */
-function perRequest(value) {
+/** Small unit costs keep two significant digits: $0.0021. */
+function unitCost(value) {
   return value >= 0.01 ? usd(value) : '$' + value.toPrecision(2)
 }
+
+const listRate = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 6 })
 
 export function models(snapshot, period, hues) {
   const list = period.byModel
@@ -381,11 +442,17 @@ export function models(snapshot, period, hues) {
   const rate = snapshot.rate?.krw
   let html = '<section class="block">' + modelBar(list, period.usd, hues, '기간 전체 모델별 비율') + '<div class="rows">'
   for (const model of list) {
-    const hit = model.tokens.input ? Math.round((model.tokens.cached / model.tokens.input) * 100) : 0
     html += '<div class="mrow"><span class="dot hue-' + (hues[model.model] ?? 'idle') + '"></span><span class="mname">' + escape(model.model) + (model.priced ? '' : ' <em>단가 없음</em>') + ' <span class="share">' + share(model.usd, period.usd) + '</span></span>' + amount(model.usd, rate, false) + '</div>'
-    const each = model.requests ? ' · 요청당 ' + perRequest(model.usd / model.requests) : ''
-    html += '<div class="meta indent">요청 ' + (model.requests ?? 0).toLocaleString('en-US') + each + '</div>'
-    html += '<div class="meta indent">입력 ' + compact(model.tokens.input) + ' · 캐시 ' + hit + '% · 출력 ' + compact(model.tokens.output) + '</div>'
+    const tokenCount = model.tokens.input + model.tokens.output
+    const eachRequest = model.priced && model.requests ? '요청당 ' + unitCost(model.usd / model.requests) : ''
+    const eachMillion = model.priced && tokenCount > 0 ? '100만 토큰당 ' + unitCost(model.usd / tokenCount * 1_000_000) : ''
+    const averages = details(eachRequest, eachMillion)
+    html += '<div class="meta indent">' + details('요청 ' + (model.requests ?? 0).toLocaleString('en-US'), averages && '사용 평균(추정): ' + averages) + '</div>'
+    if (model.listRates) {
+      const { input, cached, output } = model.listRates
+      html += '<div class="meta indent">공식 기본 단가(100만 토큰당): ' + details('입력 ' + listRate.format(input), '캐시 읽기 ' + listRate.format(cached), '출력 ' + listRate.format(output)) + '</div>'
+    }
+    html += '<div class="meta indent">' + escape(details('입력 ' + compact(model.tokens.input), cacheHit(model.tokens), '출력 ' + compact(model.tokens.output), cacheSavings(model.cacheSavingsUsd, model.usd, rate))) + '</div>'
   }
   return html + '</div></section>'
 }
@@ -405,7 +472,7 @@ export function render(snapshot, ui, now = Date.now()) {
   // A picked day is fetched from the worker into ui.dayCost; until then the panel says it is loading.
   const dated = key === 'date' && ui.date && ui.dayCost?.day === ui.date ? ui.dayCost.period : null
   const empty = { usd: 0, byModel: [], sessions: [] }
-  const period = key === 'date' ? dated ?? empty : snapshot.periods[key]
+  const period = (key === 'date' ? dated : snapshot.periods[key]) ?? empty
   const label = key === 'date' ? (ui.date ? dayName(ui.date, snapshot.day) : '고른 날짜에') : PERIODS.find(([name]) => name === key)[1]
   const hues = hueOf(snapshot.periods.all.byModel)
   let body = '<header><h1>Usage Cost</h1><button class="ghost" data-refresh>새로고침</button></header>'
@@ -427,7 +494,8 @@ export function render(snapshot, ui, now = Date.now()) {
     body += tab === 'sessions' ? sessions(snapshot, period, hues, ui, now) : models(snapshot, period, hues)
   }
   if (snapshot.unpriced.length) body += '<p class="note">단가가 없어 0으로 센 모델: ' + escape(snapshot.unpriced.join(', ')) + '</p>'
-  body += '<p class="note">API 정가로 환산한 값이에요. 실제 청구나 9router 같은 다른 도구와 금액이 다를 수 있어요. 대화는 사용자가 보낸 요청, 요청은 모델 API 호출 수예요. 최근 14일 안에 활동한 세션만 읽어요.' + (snapshot.rate ? ' 환율 출처 ' + escape(snapshot.rate.source) + '.' : '') + '</p>'
+  if (tab === 'models' && period.byModel.length) body += '<p class="note">사용 평균은 선택한 기간의 추정 비용을 기준으로 계산해요. 100만 토큰당 평균은 입력(캐시 포함)과 출력을 합쳐 계산해요. 공식 기본 단가는 공급사의 표준 API 요율로, 집계에 쓰는 단가나 실제 청구액과 다를 수 있어요.</p>'
+  body += '<p class="note">API 정가로 환산한 값이에요. 캐시 절감액과 절감률은 단가가 있는 모델의 캐시 미적용 예상 총비용과 비교해요. 실제 청구나 9router 같은 다른 도구와 금액이 다를 수 있어요. 대화는 사용자가 보낸 요청, 요청은 모델 API 호출 수예요. 최근 14일 안에 활동한 세션만 읽어요.' + (snapshot.rate ? ' 환율 출처 ' + escape(snapshot.rate.source) + '.' : '') + '</p>'
   return '<main class="body">' + body + '</main>'
 }
 

@@ -6,7 +6,7 @@ import { asNumber, asRecord, asString, parseJson, timeOf, wholeLines } from '../
 import type { Tokens } from '../protocol'
 
 /** effort is the reasoning effort the call ran with (low, medium, high, ...), when recorded. */
-export type UsageRow = { at: number; model: string; effort: string | null; tokens: Tokens }
+export type UsageRow = { at: number; model: string; effort: string | null; tokens: Tokens; turnIndex?: number }
 
 /** A prompt the user sent, and the model that answered it (null until a call is seen). */
 export type Turn = { at: number; model: string | null }
@@ -30,6 +30,8 @@ type Cursor = {
   last: Tokens & { total: number }
   model: string | null
   effort: string | null
+  activeTurn: number | undefined
+  codexTurnId: string | null
   seenMessages: Set<string>
 }
 
@@ -66,7 +68,14 @@ function codexLine(cursor: Cursor, record: Record<string, unknown>): void {
   }
   if (record.type === 'event_msg' && payload.type === 'task_started') {
     const at = timeOf(record)
+    cursor.activeTurn = at ? cursor.usage.turns.length : undefined
+    cursor.codexTurnId = asString(payload.turn_id)
     if (at) cursor.usage.turns.push({ at, model: cursor.model })
+    return
+  }
+  if (record.type === 'event_msg' && (payload.type === 'task_complete' || payload.type === 'turn_aborted')) {
+    const id = asString(payload.turn_id)
+    if (!id || !cursor.codexTurnId || id === cursor.codexTurnId) cursor.activeTurn = undefined
     return
   }
   if (record.type !== 'event_msg' || payload.type !== 'token_count') return
@@ -90,9 +99,9 @@ function codexLine(cursor: Cursor, record: Record<string, unknown>): void {
   const at = timeOf(record)
   if (at && (delta.input > 0 || delta.output > 0) && cursor.model) {
     // A turn opened before its turn_context named the model takes the model of its first call.
-    const turn = cursor.usage.turns.at(-1)
+    const turn = cursor.activeTurn === undefined ? undefined : cursor.usage.turns[cursor.activeTurn]
     if (turn && turn.model === null) turn.model = cursor.model
-    cursor.usage.rows.push({ at, model: cursor.model, effort: cursor.effort, tokens: delta })
+    cursor.usage.rows.push({ at, model: cursor.model, effort: cursor.effort, tokens: delta, turnIndex: cursor.activeTurn })
   }
 }
 
@@ -115,7 +124,10 @@ function claudeLine(cursor: Cursor, record: Record<string, unknown>): void {
     const content = asRecord(record.message)?.content
     const typed = typeof content === 'string' || (Array.isArray(content) && content.some((block) => asRecord(block)?.type === 'text'))
     const at = timeOf(record)
-    if (typed && at) cursor.usage.turns.push({ at, model: null })
+    if (typed && at) {
+      cursor.activeTurn = cursor.usage.turns.length
+      cursor.usage.turns.push({ at, model: null })
+    }
     return
   }
   if (record.type !== 'assistant') return
@@ -134,9 +146,10 @@ function claudeLine(cursor: Cursor, record: Record<string, unknown>): void {
   const tokens = { input: asNumber(usage.input_tokens) + cached + cacheWrite, cached, cacheWrite, output: asNumber(usage.output_tokens) }
   const at = timeOf(record)
   if (at && (tokens.input > 0 || tokens.output > 0)) {
-    const turn = cursor.usage.turns.at(-1)
+    const turnIndex = record.isSidechain === true ? undefined : cursor.activeTurn
+    const turn = turnIndex === undefined ? undefined : cursor.usage.turns[turnIndex]
     if (turn && turn.model === null) turn.model = model
-    cursor.usage.rows.push({ at, model, effort: cursor.effort, tokens })
+    cursor.usage.rows.push({ at, model, effort: cursor.effort, tokens, turnIndex })
   }
 }
 
@@ -159,6 +172,8 @@ export async function readUsage(file: string, agent: 'codex' | 'claude'): Promis
       last: { ...ZERO },
       model: null,
       effort: null,
+      activeTurn: undefined,
+      codexTurnId: null,
       seenMessages: new Set()
     }
     cursors.set(file, cursor)

@@ -51,6 +51,8 @@ const files: FileUsage[] = [
 test('sums a period, rolls subagents into their parent and keeps the whole-session total', () => {
   const rollup = rollUp(files, new Map([['parent', '부모 세션']]))
   const today = rollup.period(day)
+  assert.deepEqual(today.byModel[0].listRates, { input: 2, cached: 0.1, output: 10 })
+  assert.equal(today.byModel.find((model) => !model.priced)?.listRates, undefined)
   assert.ok(Math.abs(today.usd - 2.1) < 1e-9, String(today.usd))
   assert.deepEqual(today.byModel.map((model) => [model.model, Number(model.usd.toFixed(2)), model.priced]), [
     ['gpt-6.2-sol', 2, true],
@@ -99,6 +101,52 @@ test('adds every session together per local day', () => {
     ['mystery-model', 0, 10]
   ], 'a turn without a model takes the session model')
   assert.deepEqual(days[2].byModel.map((model) => model.model), ['gpt-6.2-sol', 'gpt-6-luna', 'mystery-model'])
+})
+
+test('turns keep only requests in the selected window and reconcile with the session', () => {
+  const [parent, child] = files
+  const rollup = rollUp([{
+    ...parent,
+    rows: [
+      ...parent.rows.map((row, i) => ({ ...row, turnIndex: i < 2 ? 0 : 1 })),
+      { at: day.start + 2, turnIndex: 0, model: 'gpt-6.2-sol', effort: 'high', tokens: tokens(1_000_000, 0, 0) },
+      { at: day.start + 2, turnIndex: 1, model: 'gpt-6.1-terra', effort: 'medium', tokens: tokens(1_000_000, 0, 0) },
+      { at: day.start + 3, turnIndex: 1, model: 'unknown', effort: null, tokens: tokens(100, 0, 0) }
+    ]
+  }, { ...child, rows: child.rows.map((row) => ({ ...row, turnIndex: 0 })) }], new Map())
+  const session = rollup.period(day).sessions[0]
+  const result = rollup.turns('codex:parent', day)
+  assert.deepEqual(result.turns.map((turn) => [turn.at, turn.usd, turn.requests]), [
+    [parent.turns[2].at, 0, 0], [parent.turns[1].at, 3, 3], [parent.turns[0].at, 2, 1]
+  ])
+  assert.deepEqual(result.turns[1].models.map(({ model, priced }) => [model, priced]), [
+    ['gpt-6.2-sol', true], ['gpt-6.1-terra', true], ['unknown', false]
+  ])
+  assert.deepEqual(result.unassigned.map(({ model, requests }) => [model, requests]), [['gpt-6-luna', 1]])
+  const sum = [...result.turns, ...result.unassigned]
+  assert.equal(sum.reduce((total, entry) => total + entry.requests, 0), session.requests)
+  assert.equal(sum.reduce((total, entry) => total + entry.usd, 0), session.usd)
+})
+
+test('preserves cache reads and total input in daily and session shares', () => {
+  const withCache = files.map((file) => ({
+    ...file,
+    rows: file.rows.map((row) => row.at >= day.start && file.id === 'child'
+      ? { ...row, tokens: { ...row.tokens, cached: 600_000, cacheWrite: 100_000 } }
+      : row)
+  }))
+  const rollup = rollUp(withCache, new Map())
+  const session = rollup.period(day).sessions.find((entry) => entry.id === 'parent')
+  const sessionModel = session?.byModel.find((entry) => entry.model === 'gpt-6-luna')
+  const dayModel = rollup.daily(day, 1)[0].byModel.find((entry) => entry.model === 'gpt-6-luna')
+  assert.equal(sessionModel?.input, 1_000_000)
+  assert.equal(sessionModel?.cached, 600_000, 'cache writes are not hits')
+  assert.deepEqual(dayModel && [dayModel.input, dayModel.cached], [1_000_000, 600_000])
+  assert.ok(Math.abs((sessionModel?.cacheSavingsUsd ?? 0) - 0.054) < 1e-9)
+  assert.equal(dayModel?.cacheSavingsUsd, sessionModel?.cacheSavingsUsd)
+  const periodModels = rollup.period(day).byModel
+  assert.equal(periodModels.find((model) => model.model === 'gpt-6-luna')?.cacheSavingsUsd, dayModel?.cacheSavingsUsd)
+  assert.equal(periodModels.find((model) => model.model === 'mystery-model')?.cacheSavingsUsd, undefined)
 })
 
 test('folds worktrees into their project', () => {

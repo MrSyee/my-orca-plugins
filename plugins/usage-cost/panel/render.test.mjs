@@ -104,11 +104,75 @@ test('groups sessions by project with turn and request counts', () => {
   assert.ok(!all.includes('세션 전체 $'), 'no separate total when the period is everything')
 })
 
-test('models list requests and cost per request', () => {
+test('only the selected session expands into model costs and unassigned requests', () => {
+  const ui = { tab: 'sessions', period: 'today' }
+  const collapsed = render(snapshot, ui, NOW)
+  assert.ok(collapsed.includes('data-session="a" data-agent="codex" aria-expanded="false"'))
+  assert.ok(!collapsed.includes('대화 턴별 추정 비용'))
+  const model = { model: 'gpt-6.1-terra', effort: 'high', usd: 0.007, requests: 2, priced: true }
+  const turn = { at: NOW, usd: model.usd, requests: 3, models: [model, { model: '<unknown>', effort: null, usd: 0, requests: 1, priced: false }] }
+  const expanded = render(snapshot, { ...ui, openSession: { agent: 'codex', id: 'a', data: { turns: [turn, turn], unassigned: [model] }, limit: 1 } }, NOW)
+  assert.ok(expanded.includes('data-session="a" data-agent="codex" aria-expanded="true"'))
+  assert.ok(expanded.includes('gpt-6.1-terra · high'))
+  assert.ok(expanded.includes('요청 2 · $0.0070'))
+  assert.ok(expanded.includes('$0.0070 · ₩10 (일부만)'))
+  assert.ok(expanded.includes('&lt;unknown&gt;') && expanded.includes('단가 없음'))
+  assert.ok(expanded.includes('이전 대화 더 보기 (1개 남음)'))
+  assert.ok(expanded.includes('턴 미분류'))
+  assert.equal((expanded.match(/대화 턴별 추정 비용/g) ?? []).length, 1)
+})
+
+test('shows token-weighted cache hit rates in the donut, sessions and models', () => {
+  const byModel = [
+    { model: 'claude-opus-5.5', usd: 30, requests: 2, input: 900, cached: 900, cacheSavingsUsd: 12 },
+    { model: 'gpt-6.2-sol', usd: 10, requests: 1, input: 100, cached: 0, cacheSavingsUsd: -2 }
+  ]
+  const day = { day: snapshot.day, usd: 40, requests: 3, byModel }
+  const views = { ...snapshot, days: [day] }
+  const chart = daily(views, hueOf(models), {})
+  assert.ok(chart.includes('요청 3 · 캐시 히트 90%'))
+  assert.ok(chart.includes('75.0% · 요청 2 · 캐시 히트 100%'))
+  assert.ok(chart.includes('토큰 0 · 요청 2 · 캐시 히트 100%'), 'hover details include the rate')
+  assert.ok(chart.includes('25.0% · 요청 1 · 캐시 히트 0%'), 'zero hits are not missing data')
+  assert.ok(chart.includes('요청 3 · 캐시 히트 90% · 캐시로 $10.0 (₩1.4만) · 20.0% 절감'))
+  assert.ok(chart.includes('캐시 히트 0% · 캐시로 $2.00 (₩2,800) · 25.0% 추가 비용'))
+
+  const sessions = byModel.map((model, index) => session('cache-' + index, model.usd, model.usd, { project: 'same', byModel: [model] }))
+  const period = { ...today, sessions, byModel: models.map((model) => ({ ...model, cacheSavingsUsd: byModel.find((part) => part.model === model.model)?.cacheSavingsUsd })) }
+  const view = { ...snapshot, periods: { ...snapshot.periods, today: period } }
+  const list = render(view, { tab: 'sessions', period: 'today' }, NOW)
+  assert.ok(list.includes('세션 2 · 대화 2 · 요청 6 · 캐시 히트 90%'))
+  assert.ok(list.includes('요청 3 · 캐시 히트 100%'))
+  assert.ok(list.includes('요청 3 · 캐시 히트 0%'))
+  assert.ok(list.includes('세션 2 · 대화 2 · 요청 6 · 캐시 히트 90% · 캐시로 $10.0 (₩1.4만) · 20.0% 절감'))
+  assert.ok(list.includes('<div class="meta">캐시로 $10.0 (₩1.4만) · 20.0% 절감</div>'), 'today card shows net savings')
+  assert.ok(render(view, { tab: 'models', period: 'today' }, NOW).includes('캐시 히트 80% · 출력 50 · 캐시로 $12.0 (₩1.7만) · 28.6% 절감'))
+})
+
+test('yesterday is next to today and shows only yesterday without opening the calendar', () => {
+  const view = { ...snapshot, periods: { ...snapshot.periods, yesterday: {
+    usd: 80, byModel: models, sessions: [session('z', 80, 90, { title: '어제 작업', project: 'repo' })]
+  } } }
+  const html = render(view, { tab: 'sessions', period: 'yesterday' }, NOW)
+  assert.ok(html.includes('data-period="today" aria-pressed="false">오늘</button><button data-period="yesterday" aria-pressed="true">어제</button>'))
+  assert.ok(html.includes('어제 작업'))
+  assert.ok(!html.includes('id-0'))
+  assert.ok(!html.includes('class="block calendar"'))
+  assert.ok(render(snapshot, { tab: 'sessions', period: 'yesterday' }, NOW).includes('어제 기록된 사용량이 없어요.'))
+})
+
+test('models list average costs per request and per million input and output tokens', () => {
   const html = render(snapshot, { tab: 'models', period: 'today' }, NOW)
-  assert.ok(html.includes('요청 60 · 요청당 $0.50'))
+  assert.ok(html.includes('요청 60 · 사용 평균(추정): 요청당 $0.50'))
   assert.ok(html.includes('단가 없음'))
   assert.equal(countsOf({ turns: 0, requests: 2 }), '요청 2')
+  const priced = { ...models[0], usd: 6, tokens: { input: 800_000, cached: 600_000, cacheWrite: 0, output: 200_000 }, listRates: { input: 1.5, cached: 0.075, output: 7.5 } }
+  const averages = render({ ...snapshot, periods: { ...snapshot.periods, today: { ...snapshot.periods.today, byModel: [priced, models[1]] } } }, { tab: 'models', period: 'today' }, NOW)
+  assert.ok(averages.includes('요청당 $0.10 · 100만 토큰당 $6.00'))
+  assert.ok(averages.includes('사용 평균(추정): 요청당 $0.10'))
+  assert.ok(averages.includes('공식 기본 단가(100만 토큰당): 입력 $1.50 · 캐시 읽기 $0.075 · 출력 $7.50'))
+  assert.equal((averages.match(/공식 기본 단가\(100만 토큰당\)/g) ?? []).length, 1)
+  assert.ok(!averages.includes('100만 토큰당 $0.0'))
   const tiny = render({ ...snapshot, periods: { ...snapshot.periods, today: { ...snapshot.periods.today, byModel: [{ ...models[0], usd: 0.3, requests: 146 }] } } }, { tab: 'models', period: 'today' }, NOW)
   assert.ok(tiny.includes('요청당 $0.0021'))
 })

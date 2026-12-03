@@ -14,6 +14,19 @@ import type { CostSnapshot, PeriodCost, SessionCost } from './protocol'
 
 const TICK_MS = 10_000
 const STATUS_ITEM = 'cost'
+const ALL = { start: 0, end: Number.MAX_SAFE_INTEGER }
+const invalid = (message: string) => Object.assign(new Error(message), { code: 'invalid_params' })
+
+function checkedDay(key: string, offsetHours: number) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || Number.isNaN(Date.parse(key))) throw invalid('day must be YYYY-MM-DD')
+  const day = dayAt(key, offsetHours)
+  if (dayOf(day.start, offsetHours).key !== key) throw invalid('invalid calendar day')
+  return day
+}
+
+function periodWindows(day: ReturnType<typeof dayOf>) {
+  return { today: day, yesterday: { start: lastDays(day, 2).start, end: day.start }, week: lastDays(day, 7), all: ALL }
+}
 const RATE_KEY = 'rate'
 /** The status bar shows the current session's all-time cost, so sessions touched in this window are read whole. */
 const RECENT_MS = 14 * 86_400_000
@@ -146,16 +159,14 @@ export function createCostMonitor(orca: OrcaWorkerApi, options: MonitorOptions =
     try {
       usages = await readAll(now)
     } catch (error) {
+      lastRollup = null
       const empty: PeriodCost = { usd: 0, byModel: [], sessions: [] }
-      return { generatedAt: now, day: day.key, workspace, current: null, periods: { today: empty, week: empty, all: empty }, days: [], rate, unpriced: [], error: '세션 기록을 읽지 못했어요: ' + messageOf(error) }
+      return { generatedAt: now, day: day.key, workspace, current: null, periods: { today: empty, yesterday: empty, week: empty, all: empty }, days: [], rate, unpriced: [], error: '세션 기록을 읽지 못했어요: ' + messageOf(error) }
     }
     const rollup = rollUp(usages, await codexTitles(roots.codexHome))
     lastRollup = rollup
-    const periods = {
-      today: rollup.period(day),
-      week: rollup.period(lastDays(day, 7)),
-      all: rollup.period({ start: 0, end: Number.MAX_SAFE_INTEGER })
-    }
+    const windows = periodWindows(day)
+    const periods = { today: rollup.period(windows.today), yesterday: rollup.period(windows.yesterday), week: rollup.period(windows.week), all: rollup.period(windows.all) }
 
     let current: CostSnapshot['current'] = null
     if (workspace) {
@@ -239,10 +250,20 @@ export function createCostMonitor(orca: OrcaWorkerApi, options: MonitorOptions =
     orca.panels.handle('cost.snapshot', async () => last ?? (await refresh())),
     orca.panels.handle('cost.refresh', async () => refresh()),
     orca.panels.handle('cost.day', async (input) => {
-      const key = typeof input?.day === 'string' ? input.day : ''
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || Number.isNaN(Date.parse(key))) throw Object.assign(new Error('day must be YYYY-MM-DD'), { code: 'invalid_params' })
+      const day = checkedDay(typeof input?.day === 'string' ? input.day : '', offsetHours)
       if (!lastRollup) await refresh()
-      return lastRollup ? lastRollup.period(dayAt(key, offsetHours)) : { usd: 0, byModel: [], sessions: [] }
+      return lastRollup ? lastRollup.period(day) : { usd: 0, byModel: [], sessions: [] }
+    }),
+    orca.panels.handle('cost.turns', async (input) => {
+      if ((input?.agent !== 'codex' && input?.agent !== 'claude') || typeof input.id !== 'string' || !input.id) throw invalid('session is required')
+      if (!lastRollup || !last) await refresh()
+      const windows = periodWindows(dayOf(last?.generatedAt ?? clock(), offsetHours))
+      const period = input.period
+      const window = period === 'date' ? checkedDay(typeof input.day === 'string' ? input.day : '', offsetHours)
+        : period === 'today' || period === 'yesterday' || period === 'week' || period === 'all' ? windows[period] : null
+      if (!window) throw invalid('invalid period')
+      if (!lastRollup) throw new Error('session usage unavailable')
+      return lastRollup.turns(input.agent + ':' + input.id, window)
     }),
     orca.commands.register('cost.toggle', async () => {
       await orca.host.call('commands.run', { action: 'sidebar.right.toggle' })

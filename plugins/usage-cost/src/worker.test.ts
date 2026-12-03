@@ -3,10 +3,13 @@ import * as fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { createCostMonitor } from './worker'
+import { dayOf } from './core/totals'
 import { resetUsage } from './core/usage'
 
 const line = (value: unknown) => JSON.stringify(value) + '\n'
-const NOW = Date.now()
+const OFFSET_HOURS = 9
+// Fix the time of day so fixtures stay on the intended day when the tests run near midnight.
+const NOW = dayOf(Date.now(), OFFSET_HOURS).start + 12 * 3_600_000
 const iso = (minutesAgo: number) => new Date(NOW - minutesAgo * 60_000).toISOString()
 const MILLION = { input_tokens: 1_000_000, cached_input_tokens: 0, cache_write_input_tokens: 0, output_tokens: 0, reasoning_output_tokens: 0, total_tokens: 1_000_000 }
 
@@ -17,6 +20,7 @@ async function session(home: string, id: string, minutesAgo: number): Promise<vo
   await fs.writeFile(
     path.join(dir, 'rollout-2026-12-01T10-00-00-' + id + '.jsonl'),
     line({ timestamp: iso(minutesAgo + 1), type: 'session_meta', payload: { id, cwd: '/repo/sub' } }) +
+      line({ timestamp: iso(minutesAgo + 1), type: 'event_msg', payload: { type: 'task_started' } }) +
       line({ timestamp: iso(minutesAgo + 1), type: 'turn_context', payload: { model: 'gpt-6.2-sol' } }) +
       line({ timestamp: iso(minutesAgo), type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: MILLION, last_token_usage: MILLION } } }),
     'utf8'
@@ -43,7 +47,8 @@ async function mount(home: string, agents: { sessionId: string; stateStartedAt: 
             fetched++
             return { rates: { KRW: 1400 } }
           },
-          now: () => NOW
+          now: () => NOW,
+          offsetHours: OFFSET_HOURS
         }).refresh()
       }
     },
@@ -72,6 +77,10 @@ test('falls back to the newest session in the workspace and fetches the rate onc
   const day = await worker.request('cost.day', { day: snapshot.day })
   assert.ok(Math.abs(day.usd - 2) < 1e-9, 'a picked day sums the sessions of that day')
   assert.equal(day.sessions[0]?.id, A)
+  const turns = await worker.request('cost.turns', { agent: 'codex', id: A, period: 'today', day: null })
+  assert.deepEqual(turns, { turns: [{ at: Date.parse(iso(6)), usd: 2, requests: 1, models: [{ model: 'gpt-6.2-sol', effort: null, usd: 2, requests: 1, priced: true }] }], unassigned: [] })
+  assert.deepEqual(await worker.request('cost.turns', { agent: 'codex', id: A, period: 'date', day: snapshot.day }), turns)
+  assert.deepEqual(await worker.request('cost.turns', { agent: 'codex', id: A, period: 'yesterday', day: null }), { turns: [], unassigned: [] })
   assert.equal((await worker.request('cost.day', { day: '2000-01-01' })).sessions.length, 0)
   await assert.rejects(worker.request('cost.day', { day: 'yesterday' }))
   assert.deepEqual(worker.refusals, [])
@@ -91,5 +100,19 @@ test('a quiet Orca terminal session yields to a busier one in the same folder', 
   assert.equal(snapshot.current?.id, A)
   assert.equal(snapshot.current?.how, 'terminal')
   await fresh.worker.deactivate()
+})
+
+test('yesterday stops at local midnight and matches the calendar selection', async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'cost-home-'))
+  await session(home, A, 12 * 60 + 1)
+  await session(home, B, 12 * 60)
+  const { worker } = await mount(home, [])
+  const snapshot = await worker.request('cost.refresh')
+  assert.deepEqual(snapshot.periods.yesterday.sessions.map(({ id }) => id), [A])
+  assert.deepEqual(snapshot.periods.today.sessions.map(({ id }) => id), [B])
+  const yesterday = snapshot.days.at(-2)
+  assert.ok(yesterday)
+  assert.deepEqual(snapshot.periods.yesterday, await worker.request('cost.day', { day: yesterday.day }))
+  await worker.deactivate()
 })
 

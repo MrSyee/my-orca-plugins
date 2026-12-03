@@ -15,13 +15,36 @@ const remember = (key, value) => {
     localStorage.setItem(key, value)
   } catch {}
 }
-const ui = { tab: saved('tab', 'days'), period: saved('period', 'today'), date: null, month: null, dayCost: null, measure: saved('measure', 'usd'), sort: saved('sort', 'usd'), dayEnd: null, day: null, openProjects: [] }
+const ui = { tab: saved('tab', 'days'), period: saved('period', 'today'), date: null, month: null, dayCost: null, measure: saved('measure', 'usd'), sort: saved('sort', 'usd'), dayEnd: null, day: null, openProjects: [], openSession: null }
 
 let hovered = ''
 
 function draw() {
+  const focused = document.activeElement?.dataset
   root.innerHTML = render(snapshot, ui)
   showDetail(hovered)
+  if (focused?.session) {
+    const button = [...root.querySelectorAll('button[data-session]')].find((item) => item.dataset.session === focused.session && item.dataset.agent === focused.agent)
+    button?.focus({ preventScroll: true })
+  }
+}
+
+let turnRequest = 0
+async function loadTurns() {
+  const selection = ui.openSession
+  if (!selection || ui.tab !== 'sessions') return
+  const request = ++turnRequest
+  const input = { id: selection.id, agent: selection.agent, period: ui.period, day: ui.period === 'date' ? ui.date : null }
+  try {
+    const data = await orca.plugin.request('cost.turns', input)
+    if (ui.openSession !== selection || request !== turnRequest) return
+    selection.data = data
+    selection.error = false
+  } catch {
+    if (ui.openSession !== selection || request !== turnRequest) return
+    selection.error = true
+  }
+  draw()
 }
 
 /** Asks the worker for one day's sessions; a later pick wins over a slower earlier answer. */
@@ -46,18 +69,21 @@ async function load(name) {
   }
   draw()
   pickDefaultDate()
+  void loadTurns()
 }
 
 root.addEventListener('click', (event) => {
   const target = event.target.closest('button')
   if (!target) return
   if (target.dataset.tab) {
+    if (ui.tab !== target.dataset.tab) ui.openSession = null
     ui.tab = target.dataset.tab
     remember('tab', ui.tab)
     draw()
   } else if (target.dataset.date) {
     ui.date = target.dataset.date
     ui.openProjects = []
+    ui.openSession = null
     draw()
     void loadDay(ui.date)
   } else if (target.dataset.month) {
@@ -85,9 +111,19 @@ root.addEventListener('click', (event) => {
   } else if (target.dataset.project) {
     ui.openProjects = [...ui.openProjects, target.dataset.project]
     draw()
+  } else if (target.dataset.session) {
+    const { session: id, agent } = target.dataset
+    const isOpen = ui.openSession?.id === id && ui.openSession?.agent === agent
+    ui.openSession = isOpen ? null : { id, agent, data: null, error: false, limit: 20 }
+    draw()
+    void loadTurns()
+  } else if (target.dataset.moreTurns !== undefined && ui.openSession) {
+    ui.openSession.limit += 20
+    draw()
   } else if (target.dataset.period) {
     ui.period = target.dataset.period
     ui.openProjects = []
+    ui.openSession = null
     remember('period', ui.period)
     draw()
     pickDefaultDate()
@@ -121,6 +157,7 @@ orca.plugin.on('cost.changed', (next) => {
   draw()
   // A picked day that is still going on (today) keeps up with new usage.
   if (ui.period === 'date' && ui.date === snapshot.day) void loadDay(ui.date)
+  void loadTurns()
 })
 
 /** 날짜별 opens on today until another day is picked. */
