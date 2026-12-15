@@ -1,0 +1,49 @@
+import { assert, test } from 'orca/testing'
+import { duration, hoverCard, layout, render } from './render.js'
+
+const now = Date.now()
+const session = (id, state, host = 'local') => ({ host, agent: 'codex', id, title: 'T ' + id, cwd: '/repo', project: 'repo', parent: null, state, turns: 1, startedAt: now - 60000, lastAt: now - 1000, now: state === 'running' ? 'exec' : null })
+
+test('durations read like the reference design', () => {
+  assert.equal(duration(3), '3ms')
+  assert.equal(duration(1700), '1.7s')
+  assert.equal(duration(25 * 60000 + 53000), '25m 53s')
+  assert.equal(duration(51 * 60000 + 59600), '51m 59s')
+})
+
+test('hidden earlier steps leave room for the break mark on the left', () => {
+  const steps = [{ start: 0, end: 10 }, { start: 90, end: 100 }]
+  const [first, second] = layout(steps, 3, 100)
+  assert.equal(first.left, 6)
+  assert.ok(second.left + second.width <= 100.001)
+})
+
+test('renders picker groups, host tabs, folded steps and a live bar', () => {
+  const snapshot = { generatedAt: now, hosts: ['local', 'gpu102'], sessions: [session('a', 'running', 'gpu102'), session('b', 'idle')], focused: null, error: null }
+  const steps = Array.from({ length: 8 }, (_, i) => ({ kind: 'tool', name: 'exec_command', start: now - 8000 + i * 1000, end: now - 7500 + i * 1000 }))
+  steps.push({ kind: 'thinking', name: 'thinking', start: now - 500, end: null })
+  const detail = { ...snapshot.sessions[0], turnList: [{ index: 0, start: now - 9000, end: null, prompt: '<배포> 점검', steps: 9, tools: 8, errors: 0, calls: 0, tokens: { input: 0, cached: 0, cacheWrite: 0, output: 0 }, usd: null }], lastSteps: steps }
+  const html = render(snapshot, { selected: 'gpu102|codex|a', picker: true, host: 'all', allIdle: false, openTurn: 0, steps, shown: 5 }, detail)
+  assert.ok(html.includes('진행 중 (1)'))
+  assert.ok(html.includes('대기·완료 (1)'))
+  assert.ok(html.includes('>gpu102<'))
+  assert.ok(html.includes('이전 4개 더 보기'))
+  assert.ok(html.includes('bar thinking live'))
+  assert.ok(html.includes('&lt;배포&gt;'))
+})
+
+test('hover card shows the call behind a step, and the turn row its total', () => {
+  const usage = { model: 'gpt-6.2-sol', tokens: { input: 34711, cached: 9130, cacheWrite: 0, output: 213 }, usd: 0.05 }
+  const card = hoverCard({ kind: 'tool', name: 'exec', call: 3, usage }, 1700, 2)
+  assert.ok(card.includes('호출 #3 · gpt-6.2-sol'))
+  assert.ok(card.includes('<b>35k</b>'))
+  assert.ok(card.includes('9.1k (26%)'))
+  assert.ok(card.includes('$0.05'))
+  assert.ok(card.includes('단계 2개와 공유'))
+  assert.ok(hoverCard({ kind: 'thinking', name: 'thinking' }, 5, 0).includes('모델 호출 기록 없음'))
+
+  const snapshot = { generatedAt: now, hosts: ['local'], sessions: [session('a', 'idle')], focused: null, error: null }
+  const detail = { ...snapshot.sessions[0], turnList: [{ index: 0, start: now - 9000, end: now, prompt: 'p', steps: 2, tools: 1, errors: 0, calls: 2, tokens: { input: 12000, cached: 9000, cacheWrite: 0, output: 500 }, usd: 1.234 }], lastSteps: [] }
+  const html = render(snapshot, { selected: 'local|codex|a', picker: false, host: 'all', openTurn: null, steps: null, shown: 5 }, detail)
+  assert.ok(html.includes('13k tok · $1.23'))
+})

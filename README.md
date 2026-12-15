@@ -7,6 +7,7 @@ folder under `plugins/` and is installed, tested and released on its own.
 |---|---|
 | [session-monitoring](plugins/session-monitoring) | plan-board cards in progress, each task's stage, and what the Codex or Claude Code session on the card is doing now |
 | [usage-cost](plugins/usage-cost) | the focused session's API-list cost in the status bar, and today's cost by session and model in a sidebar panel |
+| [run-timeline](plugins/run-timeline) | each session's turns, and the tool calls, thinking and replies inside a turn on a timeline, local and mirrored machines |
 
 ## Layout
 
