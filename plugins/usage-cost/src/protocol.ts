@@ -71,7 +71,8 @@ declare module 'orca' {
     'cost.turns': { input: { agent: SessionCost['agent']; id: string; period: PeriodKey | 'date'; day: string | null }; output: SessionTurns }
   }
   interface PluginPanelEvents {
-    'cost.changed': CostSnapshot
+    /** Lightweight notification so panel push stays under Orca's 256 KiB event payload limit. */
+    'cost.changed': { generatedAt: number; day: string }
   }
 }
 

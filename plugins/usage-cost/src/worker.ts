@@ -42,35 +42,63 @@ export function defaultRoots(): AgentRoots {
   }
 }
 
+export function defaultRemoteRootsDir(): string {
+  return process.env.ORCA_REMOTE_USAGE_DIR || path.join(os.homedir(), '.orca', 'remote-usage')
+}
+
+async function discoverExtraRoots(dir: string | undefined): Promise<AgentRoots[]> {
+  if (!dir) return []
+  let entries
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true })
+  } catch {
+    return []
+  }
+  return entries
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => ({
+      codexHome: path.join(dir, entry.name, 'codex'),
+      claudeHome: path.join(dir, entry.name, 'claude')
+    }))
+}
+
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-let titleCache: { mtime: number; titles: Map<string, string> } | null = null
+const titleCaches = new Map<string, { mtime: number; titles: Map<string, string> }>()
 
-async function codexTitles(codexHome: string): Promise<Map<string, string>> {
-  const file = path.join(codexHome, 'session_index.jsonl')
-  try {
-    const stat = await fs.stat(file)
-    if (titleCache?.mtime === stat.mtimeMs) return titleCache.titles
-    const titles = new Map<string, string>()
-    for (const line of (await fs.readFile(file, 'utf8')).split('\n')) {
-      const record = parseJson(line)
-      const id = asString(record?.id)
-      const name = asString(record?.thread_name)
-      if (id && name) titles.set(id, name)
+async function codexTitles(codexHomes: string[]): Promise<Map<string, string>> {
+  const merged = new Map<string, string>()
+  for (const codexHome of codexHomes) {
+    const file = path.join(codexHome, 'session_index.jsonl')
+    try {
+      const stat = await fs.stat(file)
+      let cached = titleCaches.get(file)
+      if (!cached || cached.mtime !== stat.mtimeMs) {
+        const titles = new Map<string, string>()
+        for (const line of (await fs.readFile(file, 'utf8')).split('\n')) {
+          const record = parseJson(line)
+          const id = asString(record?.id)
+          const name = asString(record?.thread_name)
+          if (id && name) titles.set(id, name)
+        }
+        cached = { mtime: stat.mtimeMs, titles }
+        titleCaches.set(file, cached)
+      }
+      for (const [id, name] of cached.titles) merged.set(id, name)
+    } catch {
+      // Missing or unreadable index in this root.
     }
-    titleCache = { mtime: stat.mtimeMs, titles }
-    return titles
-  } catch {
-    return new Map()
   }
+  return merged
 }
 
-export type MonitorOptions = { roots?: AgentRoots; fetcher?: Fetcher; offsetHours?: number; now?: () => number }
+export type MonitorOptions = { roots?: AgentRoots; extraRootsDir?: string; fetcher?: Fetcher; offsetHours?: number; now?: () => number }
 
 export function createCostMonitor(orca: OrcaWorkerApi, options: MonitorOptions = {}) {
   const roots = options.roots ?? defaultRoots()
+  const extraRootsDir = options.extraRootsDir ?? (options.roots ? undefined : defaultRemoteRootsDir())
   const fetcher = options.fetcher ?? fetchJson
   const offsetHours = options.offsetHours ?? -new Date().getTimezoneOffset() / 60
   const clock = options.now ?? Date.now
@@ -126,20 +154,22 @@ export function createCostMonitor(orca: OrcaWorkerApi, options: MonitorOptions =
     }
   }
 
-  async function readAll(now: number): Promise<FileUsage[]> {
+  async function readAll(now: number, allRoots: AgentRoots[]): Promise<FileUsage[]> {
     const usages: FileUsage[] = []
-    for (const file of await codexFilesSince(roots.codexHome, now - RECENT_MS)) {
-      const usage = await readUsage(file, 'codex')
-      if (usage) usages.push(usage)
-    }
-    for (const file of await claudeFiles(roots.claudeHome)) {
-      try {
-        if (now - (await fs.stat(file)).mtimeMs > RECENT_MS) continue
-      } catch {
-        continue
+    for (const root of allRoots) {
+      for (const file of await codexFilesSince(root.codexHome, now - RECENT_MS)) {
+        const usage = await readUsage(file, 'codex')
+        if (usage) usages.push(usage)
       }
-      const usage = await readUsage(file, 'claude')
-      if (usage) usages.push(usage)
+      for (const file of await claudeFiles(root.claudeHome)) {
+        try {
+          if (now - (await fs.stat(file)).mtimeMs > RECENT_MS) continue
+        } catch {
+          continue
+        }
+        const usage = await readUsage(file, 'claude')
+        if (usage) usages.push(usage)
+      }
     }
     return usages
   }
@@ -155,15 +185,16 @@ export function createCostMonitor(orca: OrcaWorkerApi, options: MonitorOptions =
     const day = dayOf(now, offsetHours)
     await ensureRate(now)
     const workspace = await focused()
+    const allRoots = [roots, ...(await discoverExtraRoots(extraRootsDir))]
     let usages: FileUsage[]
     try {
-      usages = await readAll(now)
+      usages = await readAll(now, allRoots)
     } catch (error) {
       lastRollup = null
       const empty: PeriodCost = { usd: 0, byModel: [], sessions: [] }
       return { generatedAt: now, day: day.key, workspace, current: null, periods: { today: empty, yesterday: empty, week: empty, all: empty }, days: [], rate, unpriced: [], error: '세션 기록을 읽지 못했어요: ' + messageOf(error) }
     }
-    const rollup = rollUp(usages, await codexTitles(roots.codexHome))
+    const rollup = rollUp(usages, await codexTitles(allRoots.map((root) => root.codexHome)))
     lastRollup = rollup
     const windows = periodWindows(day)
     const periods = { today: rollup.period(windows.today), yesterday: rollup.period(windows.yesterday), week: rollup.period(windows.week), all: rollup.period(windows.all) }
@@ -203,7 +234,7 @@ export function createCostMonitor(orca: OrcaWorkerApi, options: MonitorOptions =
     const json = JSON.stringify({ ...snapshot, generatedAt: 0, current: snapshot.current && { ...snapshot.current, lastAt: 0 } })
     if (json === lastJson) return
     lastJson = json
-    orca.panels.post('cost.changed', snapshot)
+    orca.panels.post('cost.changed', { generatedAt: snapshot.generatedAt, day: snapshot.day })
     const krw = snapshot.rate?.krw ?? null
     const current = snapshot.current
     const today = snapshot.periods.today.usd

@@ -152,12 +152,11 @@ root.addEventListener('mouseout', (event) => {
   if (event.target.closest?.(HOVERABLE) && !event.relatedTarget?.closest?.(HOVERABLE)) showDetail('')
 })
 
-orca.plugin.on('cost.changed', (next) => {
-  snapshot = next
-  draw()
-  // A picked day that is still going on (today) keeps up with new usage.
-  if (ui.period === 'date' && ui.date === snapshot.day) void loadDay(ui.date)
-  void loadTurns()
+orca.plugin.on('cost.changed', () => {
+  void load('cost.snapshot').then(() => {
+    // A picked day that is still going on (today) keeps up with new usage.
+    if (ui.period === 'date' && ui.date === snapshot?.day) void loadDay(ui.date)
+  })
 })
 
 /** 날짜별 opens on today until another day is picked. */

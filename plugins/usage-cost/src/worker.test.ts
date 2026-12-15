@@ -28,7 +28,7 @@ async function session(home: string, id: string, minutesAgo: number): Promise<vo
   )
 }
 
-async function mount(home: string, agents: { sessionId: string; stateStartedAt: number }[]) {
+async function mount(home: string, agents: { sessionId: string; stateStartedAt: number }[], extraRootsDir?: string) {
   resetUsage()
   const host = mockHost({
     results: {
@@ -44,6 +44,7 @@ async function mount(home: string, agents: { sessionId: string; stateStartedAt: 
       default: (orca) => {
         void createCostMonitor(orca, {
           roots: { codexHome: path.join(home, '.codex'), claudeHome: path.join(home, '.claude') },
+          extraRootsDir,
           fetcher: async () => {
             fetched++
             return { rates: { KRW: 1400 } }
@@ -115,6 +116,44 @@ test('yesterday stops at local midnight and matches the calendar selection', asy
   const yesterday = snapshot.days.at(-2)
   assert.ok(yesterday)
   assert.deepEqual(snapshot.periods.yesterday, await worker.request('cost.day', { day: yesterday.day }))
+  await worker.deactivate()
+})
+
+test('sums sessions mirrored under extraRootsDir alongside local roots', async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'cost-home-'))
+  const extra = path.join(home, 'remote-usage')
+  const remoteCodex = path.join(extra, 'gpu102', 'codex')
+  await session(home, A, 5)
+  const remoteDir = path.join(remoteCodex, 'sessions', '2026', '12', '01')
+  await fs.mkdir(remoteDir, { recursive: true })
+  await fs.writeFile(
+    path.join(remoteDir, 'rollout-2026-12-01T10-00-00-' + B + '.jsonl'),
+    line({ timestamp: iso(4), type: 'session_meta', payload: { id: B, cwd: '/home/remote/repo' } }) +
+      line({ timestamp: iso(4), type: 'turn_context', payload: { model: 'gpt-6.2-sol' } }) +
+      line({ timestamp: iso(3), type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: MILLION, last_token_usage: MILLION } } }),
+    'utf8'
+  )
+  await fs.writeFile(
+    path.join(remoteCodex, 'session_index.jsonl'),
+    line({ id: B, thread_name: '원격 GPU-102 작업' }),
+    'utf8'
+  )
+  const { worker } = await mount(home, [], extra)
+  const snapshot = await worker.request('cost.refresh')
+  assert.ok(Math.abs(snapshot.periods.today.usd - 4) < 1e-9)
+  const remoteSession = snapshot.periods.today.sessions.find(({ id }) => id === B)
+  assert.equal(remoteSession?.title, '원격 GPU-102 작업')
+  await worker.deactivate()
+})
+
+test('posts a lightweight cost.changed notification instead of the full snapshot', async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'cost-home-'))
+  await session(home, A, 5)
+  const { worker } = await mount(home, [])
+  const snapshot = await worker.request('cost.refresh')
+  const posted = worker.posts.filter(({ event }) => event === 'cost.changed')
+  assert.ok(posted.length >= 1)
+  assert.deepEqual(posted.at(-1)?.payload, { generatedAt: snapshot.generatedAt, day: snapshot.day })
   await worker.deactivate()
 })
 
