@@ -11,6 +11,9 @@ files the agents already write. Inspired by [agent-run-inspector](https://github
 - **Tokens and cost**: each turn row shows its tokens and API list-price cost. Hover a step (or
   click to pin it) for the model call behind it: model, input, cache hit, output and cost. Steps
   one call produced (its thinking and tool calls) share that call, and the card says so.
+- **Full content**: expanding a turn shows its full prompt above the steps. Clicking a step opens what went
+  through it: a tool's input and output, the thinking (Codex keeps only a summary), or the reply.
+  Text is read from the session file only when opened, up to 60k characters per part.
 
 ## Data
 

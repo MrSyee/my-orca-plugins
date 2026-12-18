@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { duration, hoverCard, layout, render } from './render.js'
+import { contentBody, duration, hoverCard, layout, render } from './render.js'
 
 const now = Date.now()
 const session = (id, state, host = 'local') => ({ host, agent: 'codex', id, title: 'T ' + id, cwd: '/repo', project: 'repo', parent: null, state, turns: 1, startedAt: now - 60000, lastAt: now - 1000, now: state === 'running' ? 'exec' : null })
@@ -46,4 +46,25 @@ test('hover card shows the call behind a step, and the turn row its total', () =
   const detail = { ...snapshot.sessions[0], turnList: [{ index: 0, start: now - 9000, end: now, prompt: 'p', steps: 2, tools: 1, errors: 0, calls: 2, tokens: { input: 12000, cached: 9000, cacheWrite: 0, output: 500 }, usd: 1.234 }], lastSteps: [] }
   const html = render(snapshot, { selected: 'local|codex|a', picker: false, host: 'all', openTurn: null, steps: null, shown: 5 }, detail)
   assert.ok(html.includes('13k tok · $1.23'))
+})
+
+test('an opened step shows its full text in place of the hover card, escaped', () => {
+  const snapshot = { generatedAt: now, hosts: ['local'], sessions: [session('a', 'idle')], focused: null, error: null }
+  const steps = [{ kind: 'tool', name: 'exec', start: now - 2000, end: now - 1000, index: 0 }]
+  const turn = { index: 0, start: now - 3000, end: now, prompt: 'p', steps: 1, tools: 1, errors: 0, calls: 0, tokens: { input: 0, cached: 0, cacheWrite: 0, output: 0 }, usd: null }
+  const detail = { ...snapshot.sessions[0], turnList: [turn], lastSteps: steps }
+  const content = { title: 'exec', parts: [{ label: '입력', text: 'echo "<b>"', code: true }, { label: '출력', text: 'x'.repeat(10), code: true, total: 90000 }], note: null }
+  const html = render(snapshot, { selected: 'local|codex|a', picker: false, host: 'all', openTurn: 0, steps, shown: 5, openStep: 0, content, promptContent: { parts: [{ label: '요청 전문', text: '전체 요청', code: false }], note: null } }, detail)
+  assert.ok(html.includes('<pre>echo &quot;&lt;b&gt;&quot;</pre>'))
+  assert.ok(html.includes('전체 90k자'))
+  assert.ok(html.includes('data-close'))
+  assert.ok(!html.includes('class="tip"'))
+  assert.ok(html.includes('class="content prompt-full"'))
+  assert.ok(html.includes('전체 요청'))
+  assert.ok(!html.includes('data-prompt'))
+  assert.ok(contentBody(null).includes('불러오는 중'))
+
+  const closed = render(snapshot, { selected: 'local|codex|a', picker: false, host: 'all', openTurn: null, steps: null, shown: 5, promptContent: { parts: [{ label: '요청 전문', text: '전체 요청', code: false }], note: null } }, detail)
+  assert.ok(!closed.includes('class="content prompt-full"'))
+  assert.ok(!closed.includes('전체 요청'))
 })

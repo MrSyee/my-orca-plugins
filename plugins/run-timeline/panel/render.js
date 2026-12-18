@@ -60,6 +60,28 @@ export function hoverCard(step, ms, shared) {
 }
 const STATE = { running: '진행 중', stalled: '멈춤', idle: '대기·완료' }
 
+/** Full content of a clicked step or prompt, read from the session file on demand. */
+export function contentBody(content) {
+  if (!content) return '<div class="note">원문을 불러오는 중…</div>'
+  if (content.error) return '<div class="alert">' + escape(content.error) + '</div>'
+  let html = ''
+  for (const part of content.parts) {
+    html += '<div class="part"><div class="plabel">' + escape(part.label) +
+      (part.total ? ' <span class="tl">· 앞 ' + count(part.text.length) + '자만 표시 (전체 ' + count(part.total) + '자)</span>' : '') + '</div>' +
+      (part.code ? '<pre>' + escape(part.text) + '</pre>' : '<div class="prose">' + escape(part.text) + '</div>') + '</div>'
+  }
+  if (content.note) html += '<div class="note">' + escape(content.note) + '</div>'
+  return html
+}
+
+function contentPane(content, step, ms, shared) {
+  const usage = step.usage
+  const meta = duration(ms) + (usage ? ' · 호출 #' + step.call + ' ' + escape(usage.model) + ' · 입력 ' + count(usage.tokens.input) +
+    ' (캐시 ' + count(usage.tokens.cached) + ') · 출력 ' + count(usage.tokens.output) + ' · ' + usd(usage.usd) + (shared > 1 ? ' · ' + shared + '단계 공유' : '') : '')
+  return '<div class="content"><div class="chead"><b>' + escape(step.name) + '</b><span class="tl">' + meta + '</span>' +
+    '<button class="ghost close" data-close>닫기</button></div>' + contentBody(content) + '</div>'
+}
+
 function hostBadge(host) {
   return host === 'local' ? '' : '<span class="host">' + escape(host) + '</span>'
 }
@@ -84,7 +106,7 @@ export function layout(steps, hidden, now) {
   })
 }
 
-function stepRows(steps, shown, now, pinned) {
+function stepRows(steps, shown, now, ui) {
   const visible = steps.slice(-shown)
   const hidden = steps.length - visible.length
   let html = ''
@@ -93,15 +115,16 @@ function stepRows(steps, shown, now, pinned) {
     html += '<button class="more" data-more>이전 ' + hidden + '개 더 보기 · ≈ ' + duration(skipped) + ' 생략</button>'
   }
   for (const [i, { step, left, width, ms }] of layout(visible, hidden, now).entries()) {
-    const index = hidden + i
+    const index = step.index ?? hidden + i
     const live = step.end === null
     const cls = 'bar ' + step.kind + (step.error ? ' error' : '') + (live ? ' live' : '')
     const shared = step.call ? steps.filter((other) => other.call === step.call).length : 0
-    html += '<div class="step' + (pinned === index ? ' pinned' : '') + '" tabindex="0" data-step="' + index + '"><span class="sdot ' + step.kind + (step.error ? ' error' : '') + '"></span>' +
+    html += '<div class="step' + (ui.openStep === index ? ' pinned' : '') + '" tabindex="0" data-step="' + index + '"><span class="sdot ' + step.kind + (step.error ? ' error' : '') + '"></span>' +
       '<span class="sname" title="' + escape(step.name) + '">' + escape(step.name) + '</span>' +
       '<span class="track">' + (hidden ? '<span class="cut">≀</span>' : '') +
       '<span class="' + cls + '" style="left:' + left.toFixed(2) + '%;width:' + width.toFixed(2) + '%"></span></span>' +
-      '<span class="dur' + (live ? ' live-text' : '') + '">' + duration(ms) + '</span>' + hoverCard(step, ms, shared) + '</div>'
+      '<span class="dur' + (live ? ' live-text' : '') + '">' + duration(ms) + '</span>' + (ui.openStep === index ? '' : hoverCard(step, ms, shared)) + '</div>' +
+      (ui.openStep === index ? contentPane(ui.content, step, ms, shared) : '')
   }
   return html
 }
@@ -118,7 +141,10 @@ function turnRow(turn, ui, now) {
     turn.steps + '개 · ' + duration(ms) + (turn.calls ? ' · ' + count(turn.tokens.input + turn.tokens.output) + ' tok · ' + usd(turn.usd) : '') +
     (turn.errors ? ' · <span class="err">실패 ' + turn.errors + '</span>' : '') + '</span></button>'
   if (open) {
-    html += '<div class="steps">' + (ui.steps ? stepRows(ui.steps, ui.shown, now, ui.pinned) || '<div class="note">기록된 단계가 없어요.</div>' : '<div class="note">불러오는 중…</div>') + '</div>'
+    if (turn.prompt || ui.promptContent) {
+      html += '<div class="content prompt-full">' + contentBody(ui.promptContent) + '</div>'
+    }
+    html += '<div class="steps">' + (ui.steps ? stepRows(ui.steps, ui.shown, now, ui) || '<div class="note">기록된 단계가 없어요.</div>' : '<div class="note">불러오는 중…</div>') + '</div>'
   }
   return html + '</section>'
 }

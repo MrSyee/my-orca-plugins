@@ -2,13 +2,15 @@
 // responses). Read-only; a file is re-read only from where the last read stopped.
 import * as fs from 'node:fs/promises'
 import { readRange } from '../shared/files'
-import { asRecord, asString, parseJson, timeOf, wholeLines } from '../shared/json'
+import { asRecord, asString, parseJson, timeOf } from '../shared/json'
 import { costOf, priceOf } from './prices'
-import type { Agent, Step, Tokens, Usage } from '../protocol'
+import type { Agent, Source, Step, Tokens, Usage } from '../protocol'
 
-export type Turn = { start: number; end: number | null; prompt: string; steps: Step[]; usages: Usage[] }
+/** promptSrc is the line holding the full prompt. */
+export type Turn = { start: number; end: number | null; prompt: string; promptSrc?: [number, number]; steps: Step[]; usages: Usage[] }
 
 export type Run = {
+  file: string
   agent: Agent
   id: string
   parent: string | null
@@ -36,6 +38,8 @@ type Cursor = {
   lastTotal: number
   /** Claude Code writes one line per content block of a message; its usage is counted once. */
   lastMessage: string | null
+  /** The line being read: [byte offset, byte length]. */
+  line: [number, number]
 }
 
 const cursors = new Map<string, Cursor>()
@@ -56,9 +60,9 @@ function openTurn(cursor: Cursor): Turn | null {
   return turn && turn.end === null ? turn : null
 }
 
-function startTurn(cursor: Cursor, at: number, prompt: string): Turn {
+function startTurn(cursor: Cursor, at: number, prompt: string, promptSrc?: [number, number]): Turn {
   closeTurn(cursor, at)
-  const turn: Turn = { start: at, end: null, prompt, steps: [], usages: [] }
+  const turn: Turn = { start: at, end: null, prompt, promptSrc, steps: [], usages: [] }
   cursor.run.turns.push(turn)
   cursor.mark = at
   cursor.unclaimed = 0
@@ -74,17 +78,17 @@ function closeTurn(cursor: Cursor, at: number): void {
 }
 
 /** A step that ran from the last record until at, such as thinking or writing a reply. */
-function spanStep(cursor: Cursor, kind: Step['kind'], at: number): void {
+function spanStep(cursor: Cursor, kind: Step['kind'], at: number, block?: number): void {
   const turn = openTurn(cursor)
   if (!turn) return
-  turn.steps.push({ kind, name: kind, start: Math.min(cursor.mark, at), end: at })
+  turn.steps.push({ kind, name: kind, start: Math.min(cursor.mark, at), end: at, src: { start: cursor.line, block } })
   cursor.mark = at
 }
 
-function startTool(cursor: Cursor, id: string | null, name: string, at: number): void {
+function startTool(cursor: Cursor, id: string | null, name: string, at: number, block?: number): void {
   const turn = openTurn(cursor)
   if (!turn) return
-  const step: Step = { kind: 'tool', name, start: at, end: null }
+  const step: Step = { kind: 'tool', name, start: at, end: null, src: { start: cursor.line, block, id: id ?? undefined } }
   turn.steps.push(step)
   if (id) cursor.open.set(id, step)
   cursor.mark = at
@@ -96,6 +100,7 @@ function endTool(cursor: Cursor, id: string | null, at: number, error: boolean):
   cursor.open.delete(id)
   step.end = Math.max(step.start, at)
   if (error) step.error = true
+  if (step.src) step.src.end = cursor.line
   cursor.mark = at
 }
 
@@ -171,6 +176,7 @@ function codexLine(cursor: Cursor, record: Record<string, unknown>, at: number |
       const id = asString(payload.turn_id)
       if (turn && !turn.prompt && (!id || id === cursor.codexTurnId)) {
         turn.prompt = oneLine(type === 'user_message' ? payload.message : asRecord(payload.item)?.content)
+        turn.promptSrc = cursor.line
       }
     }
     return
@@ -206,15 +212,17 @@ function claudeLine(cursor: Cursor, record: Record<string, unknown>, at: number 
     for (const block of results) endTool(cursor, asString(block.tool_use_id), at, block.is_error === true)
     if (results.length) return
     const prompt = oneLine(content)
-    if (prompt && !/^<(?:system-reminder|local-command-(?:caveat|stdout|stderr)|task-notification|command-)/u.test(prompt)) startTurn(cursor, at, prompt)
+    if (prompt && !/^<(?:system-reminder|local-command-(?:caveat|stdout|stderr)|task-notification|command-)/u.test(prompt)) startTurn(cursor, at, prompt, cursor.line)
     return
   }
   if (record.type !== 'assistant') return
   const message = asRecord(record.message)
-  for (const block of blocks) {
-    if (block.type === 'tool_use') startTool(cursor, asString(block.id), asString(block.name) ?? 'tool', at)
-    else if (block.type === 'thinking' || block.type === 'redacted_thinking') spanStep(cursor, 'thinking', at)
-    else if (block.type === 'text') spanStep(cursor, 'response', at)
+  const raw = Array.isArray(content) ? content : []
+  for (const [index, value] of raw.entries()) {
+    const block = asRecord(value)
+    if (block?.type === 'tool_use') startTool(cursor, asString(block.id), asString(block.name) ?? 'tool', at, index)
+    else if (block?.type === 'thinking' || block?.type === 'redacted_thinking') spanStep(cursor, 'thinking', at, index)
+    else if (block?.type === 'text') spanStep(cursor, 'response', at, index)
   }
   const usage = asRecord(message?.usage)
   const model = asString(message?.model)
@@ -244,7 +252,7 @@ export async function readRun(file: string, agent: Agent): Promise<Run | null> {
     cursor = {
       size: 0,
       offset: 0,
-      run: { agent, id: claudeId, parent: null, cwd: null, title: null, turns: [], lastAt: 0 },
+      run: { file, agent, id: claudeId, parent: null, cwd: null, title: null, turns: [], lastAt: 0 },
       mark: 0,
       open: new Map(),
       codexTurnId: null,
@@ -252,7 +260,8 @@ export async function readRun(file: string, agent: Agent): Promise<Run | null> {
       model: null,
       hasUsageRecords: false,
       lastTotal: -1,
-      lastMessage: null
+      lastMessage: null,
+      line: [0, 0]
     }
     cursors.set(file, cursor)
   }
@@ -262,15 +271,20 @@ export async function readRun(file: string, agent: Agent): Promise<Run | null> {
     const end = text.lastIndexOf('\n')
     if (end >= 0) {
       const chunk = text.slice(0, end + 1)
-      cursor.offset += new TextEncoder().encode(chunk).length
-      for (const line of wholeLines(chunk, false)) {
-        const record = parseJson(line)
+      const encoder = new TextEncoder()
+      let position = cursor.offset
+      for (const line of chunk.slice(0, -1).split('\n')) {
+        const bytes = encoder.encode(line).length
+        cursor.line = [position, bytes]
+        position += bytes + 1
+        const record = line.trim() ? parseJson(line) : null
         if (!record) continue
         const at = timeOf(record)
         if (agent === 'codex') codexLine(cursor, record, at)
         else claudeLine(cursor, record, at)
         if (at && at > cursor.run.lastAt) cursor.run.lastAt = at
       }
+      cursor.offset = position
     }
   }
   cursor.size = stat.size

@@ -107,6 +107,6 @@ test('gives each model call to the steps it produced', async () => {
 })
 
 test('an open turn waiting on the model shows a live thinking step', () => {
-  const run = { agent: 'codex' as const, id: 'x', parent: null, cwd: null, title: null, lastAt: 5, turns: [{ start: 1, end: null, prompt: '', usages: [], steps: [{ kind: 'tool' as const, name: 'read', start: 2, end: 4 }] }] }
+  const run = { file: '', agent: 'codex' as const, id: 'x', parent: null, cwd: null, title: null, lastAt: 5, turns: [{ start: 1, end: null, prompt: '', usages: [], steps: [{ kind: 'tool' as const, name: 'read', start: 2, end: 4 }] }] }
   assert.deepEqual(liveSteps(run, 0).at(-1), { kind: 'thinking', name: 'thinking', start: 4, end: null })
 })

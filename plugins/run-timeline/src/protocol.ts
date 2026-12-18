@@ -10,11 +10,20 @@ export type Tokens = { input: number; cached: number; cacheWrite: number; output
 /** One model call. usd is null when the model has no known price. */
 export type Usage = { model: string; tokens: Tokens; usd: number | null }
 
+/** Where a step's records sit in its session file: [byte offset, byte length] of each line. */
+export type Source = { start: [number, number]; end?: [number, number]; block?: number; id?: string }
+
 /**
  * One bar on the timeline. end is null while the step still runs. usage is the model call that
  * produced this step; steps from the same call share it and carry the same call number.
+ * index is the step's place in its turn; src finds its full content in the session file.
  */
-export type Step = { kind: StepKind; name: string; start: number; end: number | null; error?: boolean; call?: number; usage?: Usage }
+export type Step = { kind: StepKind; name: string; start: number; end: number | null; error?: boolean; call?: number; usage?: Usage; index?: number; src?: Source }
+
+/** One block of full text, such as a tool's input or output. total is set when text was cut. */
+export type ContentPart = { label: string; text: string; code: boolean; total?: number }
+
+export type StepContent = { title: string; parts: ContentPart[]; note: string | null }
 
 export type TurnSummary = {
   index: number
@@ -67,6 +76,8 @@ declare module 'orca' {
     'timeline.refresh': { output: TimelineSnapshot }
     'timeline.session': { input: SessionRef; output: SessionDetail }
     'timeline.turn': { input: SessionRef & { turn: number }; output: Step[] }
+    /** The full prompt of a turn (step null) or the full content of one step. */
+    'timeline.content': { input: SessionRef & { turn: number; step: number | null }; output: StepContent }
   }
   interface PluginPanelEvents {
     'timeline.changed': { generatedAt: number }

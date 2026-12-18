@@ -7,7 +7,8 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { claudeFiles, codexFilesSince, type AgentRoots } from './shared/files'
 import { asString, parseJson } from './shared/json'
 import { liveSteps, readRun, type Run } from './core/run'
-import type { RunState, SessionDetail, SessionRef, SessionSummary, TimelineSnapshot, Tokens, Usage } from './protocol'
+import { promptContent, stepContent } from './core/content'
+import type { RunState, SessionDetail, SessionRef, SessionSummary, Step, StepContent, TimelineSnapshot, Tokens, Usage } from './protocol'
 
 const TICK_MS = 5_000
 /** Sessions touched in this window are listed. */
@@ -101,6 +102,16 @@ function summaryOf(host: string, run: Run, title: string | null, now: number): S
 }
 
 const keyOf = (ref: SessionRef) => ref.host + '|' + ref.agent + '|' + ref.id
+
+/** Steps for the panel: numbered within their turn, without file positions. */
+function panelSteps(run: Run, turn: number): Step[] {
+  return liveSteps(run, turn)
+    .map((step, index) => {
+      const { src: _src, ...rest } = step
+      return { ...rest, index }
+    })
+    .slice(-STEP_LIMIT)
+}
 
 function sumOf(usages: Usage[]): { tokens: Tokens; usd: number | null } {
   const tokens = { input: 0, cached: 0, cacheWrite: 0, output: 0 }
@@ -250,7 +261,7 @@ export function createTimeline(orca: OrcaWorkerApi, options: TimelineOptions = {
           calls: turn.usages.length,
           ...sumOf(turn.usages)
         })),
-        lastSteps: run.turns.length ? liveSteps(run, run.turns.length - 1).slice(-STEP_LIMIT) : []
+        lastSteps: run.turns.length ? panelSteps(run, run.turns.length - 1) : []
       }
     }),
     orca.panels.handle('timeline.turn', async (input) => {
@@ -258,7 +269,21 @@ export function createTimeline(orca: OrcaWorkerApi, options: TimelineOptions = {
       const { run } = find(input)
       const turn = (input as { turn?: unknown } | undefined)?.turn
       if (typeof turn !== 'number' || !Number.isInteger(turn) || !run.turns[turn]) throw invalid('invalid turn')
-      return liveSteps(run, turn).slice(-STEP_LIMIT)
+      return panelSteps(run, turn)
+    }),
+    orca.panels.handle('timeline.content', async (input): Promise<StepContent> => {
+      if (!last) await refresh()
+      const { run } = find(input)
+      const ask = input as { turn?: unknown; step?: unknown } | undefined
+      const turn = typeof ask?.turn === 'number' && Number.isInteger(ask.turn) ? run.turns[ask.turn] : undefined
+      if (!turn) throw invalid('invalid turn')
+      if (ask?.step === null || ask?.step === undefined) return promptContent(run.file, run.agent, turn.promptSrc)
+      if (typeof ask.step !== 'number' || !Number.isInteger(ask.step)) throw invalid('invalid step')
+      const step = turn.steps[ask.step]
+      // Only an open turn has the live thinking step past its recorded ones.
+      if (!step && turn.end === null && ask.step === turn.steps.length) return { title: 'thinking', parts: [], note: '모델이 아직 다음 행동을 정하는 중이에요.' }
+      if (!step) throw invalid('invalid step')
+      return stepContent(run.file, run.agent, step)
     })
   ]
 
