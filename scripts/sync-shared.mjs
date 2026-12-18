@@ -6,7 +6,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-const PLUGINS = ['session-monitoring', 'usage-cost', 'run-timeline']
+const PLUGINS = ['usage-cost', 'run-timeline']
 const HEADER = '// Copied from shared/ by scripts/sync-shared.mjs. Edit shared/, not this file.\n'
 const check = process.argv.includes('--check')
 
