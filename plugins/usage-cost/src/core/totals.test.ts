@@ -52,7 +52,9 @@ test('sums a period, rolls subagents into their parent and keeps the whole-sessi
   const rollup = rollUp(files, new Map([['parent', '부모 세션']]))
   const today = rollup.period(day)
   assert.deepEqual(today.byModel[0].listRates, { input: 2, cached: 0.1, output: 10 })
-  assert.equal(today.byModel.find((model) => !model.priced)?.listRates, undefined)
+  const unpricedModel = today.byModel.find((model) => !model.priced)
+  assert.ok(unpricedModel)
+  assert.equal(Object.hasOwn(unpricedModel, 'listRates'), false)
   assert.ok(Math.abs(today.usd - 2.1) < 1e-9, String(today.usd))
   assert.deepEqual(today.byModel.map((model) => [model.model, Number(model.usd.toFixed(2)), model.priced]), [
     ['gpt-6.2-sol', 2, true],

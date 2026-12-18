@@ -19,7 +19,9 @@ export const PRICES: Record<string, Price> = {
   'claude-haiku-5.5': { in: 0.1, out: 0.5, read: 0.1, write: 1.25 },
   'gemini-4-carbon': { in: 2, out: 10, read: 0.05, write: 1 },
   'gemini-4-neon': { in: 3, out: 15, read: 0.05, write: 1 },
-  'gemini-4-hydrogen': { in: 1.5, out: 7.5, read: 0.05, write: 1 }
+  'gemini-4-hydrogen': { in: 1.5, out: 7.5, read: 0.05, write: 1 },
+  // Internal self-hosted model (no external API billing).
+  'deepseek-v4.1-flash': { in: 0, out: 0, read: 0, write: 0 }
 }
 
 /** Model names vary by route: claude-opus-5-5, openai/gpt-6.2-sol, gpt-6.2-sol-2026-11-01. */

@@ -51,6 +51,7 @@ test('puts this session, then today with each model and its amount, above the ta
   assert.ok(html.includes('&lt;4359 리뷰&gt;'))
   assert.ok(html.includes('세션 전체 · 오늘 $3.20'))
   assert.ok(html.includes('claude-opus-5.5 <b>$30.0</b>'), "today's legend names each model's amount")
+  assert.ok(html.includes('mystery <b>$0.00</b>'), 'zero-cost models with requests still appear in the legend')
   assert.ok(html.includes('대화 5 · 요청 60'))
   assert.ok(html.includes('₩5.6만'))
   assert.ok(!html.includes('<footer>'))
@@ -89,6 +90,18 @@ test('a picked day opens its model donut, today by default', () => {
   assert.ok(ring.includes('stroke-dasharray="74.000 26.000"'), '75% less the slice gap')
   assert.ok(ring.includes('aria-label="11/30: claude-opus-5.5 75.0%, gpt-6.2-sol 25.0%"'))
   assert.ok(donut([], 0, hues, 'x').includes('사용 없음'))
+  const withZero = {
+    ...snapshot,
+    days: snapshot.days.map((entry) =>
+      entry.day === '2026-11-30'
+        ? { ...entry, byModel: [...entry.byModel, { model: 'deepseek-v4.1-flash', usd: 0, requests: 12, tokens: 500_000, turns: 2 }] }
+        : entry
+    )
+  }
+  const zeroHtml = daily(withZero, hueOf([...snapshot.periods.all.byModel, { model: 'deepseek-v4.1-flash' }]), { day: '2026-11-30' })
+  assert.ok(zeroHtml.includes('data-detail="deepseek-v4.1-flash"'))
+  assert.ok(zeroHtml.includes('class="mrow pick" data-model="deepseek-v4.1-flash"'))
+  assert.ok(zeroHtml.includes('요청 12'))
 })
 
 test('groups sessions by project with turn and request counts', () => {

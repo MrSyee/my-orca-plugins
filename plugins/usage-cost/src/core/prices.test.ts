@@ -24,6 +24,10 @@ test('prices cached reads and cache writes at their rates', () => {
   const usd = costOf({ input: 1_000_000, cached: 800_000, cacheWrite: 100_000, output: 10_000 }, opus)
   const expected = 0.1 * 4 + 0.8 * 4 * 0.05 + 0.1 * 4 * 1.25 + 0.01 * 20
   assert.ok(Math.abs(usd - expected) < 1e-9, String(usd))
+  const deepseek = priceOf('deepseek-v4.1-flash')
+  assert.ok(deepseek)
+  assert.equal(costOf({ input: 1_000_000, cached: 500_000, cacheWrite: 0, output: 100_000 }, deepseek), 0)
+  assert.equal(listRatesOf('deepseek-v4.1-flash'), undefined)
   assert.equal(priceOf('some-unknown-model'), null)
 })
 

@@ -164,7 +164,7 @@ function cacheSavings(value, cost, rate, showSmall = false) {
 
 /** The legend with each model's amount, for a single total such as today. */
 function amountLegend(models, hues) {
-  const parts = models.filter((model) => model.usd > 0)
+  const parts = models.filter((model) => model.usd > 0 || (model.requests ?? 0) > 0)
   if (!parts.length) return ''
   return '<div class="legend">' + parts.map((model) => '<span class="key"><span class="dot hue-' + (hues[model.model] ?? 'idle') + '"></span>' + escape(model.model) + ' <b>' + usd(model.usd) + '</b></span>').join('') + '</div>'
 }
@@ -252,11 +252,12 @@ export function daily(snapshot, hues, ui) {
   const total = days.reduce((sum, entry) => sum + entry.usd, 0)
   const active = days.filter((entry) => entry.usd > 0)
   const order = snapshot.periods.all.byModel.map((model) => model.model)
+  const hasUsage = (model) => model.usd > 0 || (model.requests ?? 0) > 0
 
   let html = '<section class="block"><h2>날짜별 · 전체 세션 합계</h2>'
   html += '<div class="fline"><span class="flabel">최근 ' + days.length + '일</span>' + amount(total, rate, false) + '</div>'
   if (active.length) html += '<div class="meta">하루 평균 ' + usd(total / active.length) + ' (사용한 ' + active.length + '일 기준)</div>'
-  const used = new Set(shown.flatMap((entry) => entry.byModel.filter((model) => model.usd > 0).map((model) => model.model)))
+  const used = new Set(shown.flatMap((entry) => entry.byModel.filter(hasUsage).map((model) => model.model)))
   html += '<div class="daynav"><button class="nav" data-shift="-1" aria-label="이전 날짜"' + (start === 0 ? ' disabled' : '') + '>‹</button>'
   html += '<span class="range">' + dayLabel(shown[0].day) + ' – ' + dayLabel(shown[shown.length - 1].day) + '</span>'
   html += '<button class="nav" data-shift="1" aria-label="다음 날짜"' + (end === last ? ' disabled' : '') + '>›</button></div>'
@@ -281,7 +282,7 @@ export function daily(snapshot, hues, ui) {
   html += '<div class="donut-wrap">' + donut(picked.byModel, picked.usd, hues, dayName(picked.day, snapshot.day) + ' 모델별 비율')
   // The whole day shows by default; hovering a slice swaps in that model's figures.
   html += '<div class="donut-sum"><div class="detail shown" data-detail="">' + amount(picked.usd, rate, true) + '<div class="meta">' + escape(details(countsOf(picked), cacheHit(sumCache(picked.byModel)), cacheSavings(sumSavings(picked.byModel), picked.usd, rate)) || '사용 없음') + '</div></div>'
-  for (const model of picked.byModel.filter((item) => item.usd > 0)) {
+  for (const model of picked.byModel.filter(hasUsage)) {
     html += '<div class="detail" data-detail="' + escape(model.model) + '"><div class="dname"><span class="dot hue-' + (hues[model.model] ?? 'idle') + '"></span>' + escape(model.model) + ' <span class="share">' + share(model.usd, picked.usd) + '</span></div>'
     html += amount(model.usd, rate, true)
     const meta = details('대화 ' + (model.turns ?? 0).toLocaleString('en-US'), '토큰 ' + compact(model.tokens ?? 0), '요청 ' + (model.requests ?? 0).toLocaleString('en-US'), cacheHit(model), cacheSavings(model.cacheSavingsUsd, model.usd, rate))
@@ -289,7 +290,7 @@ export function daily(snapshot, hues, ui) {
   }
   html += '</div></div>'
   html += '<div class="rows">'
-  for (const model of picked.byModel.filter((item) => item.usd > 0)) {
+  for (const model of picked.byModel.filter(hasUsage)) {
     const meta = details(share(model.usd, picked.usd), '요청 ' + model.requests.toLocaleString('en-US'), cacheHit(model))
     html += '<div class="mrow pick" data-model="' + escape(model.model) + '"><span class="dot hue-' + (hues[model.model] ?? 'idle') + '"></span><span class="mname">' + escape(model.model) + ' <span class="share">' + escape(meta) + '</span></span>' + amount(model.usd, rate, false) + '</div>'
   }

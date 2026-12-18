@@ -132,7 +132,8 @@ export function rollUp(files: FileUsage[], titles: Map<string, string>, override
         if (row.at < window.start || row.at >= window.end) continue
         touched = true
         usd += row.usd
-        const model = models.get(row.model) ?? { model: row.model, usd: 0, tokens: { input: 0, cached: 0, cacheWrite: 0, output: 0 }, priced: row.priced, requests: 0, listRates: listRatesOf(row.model) }
+        const listRates = listRatesOf(row.model)
+        const model = models.get(row.model) ?? { model: row.model, usd: 0, tokens: { input: 0, cached: 0, cacheWrite: 0, output: 0 }, priced: row.priced, requests: 0, ...(listRates ? { listRates } : {}) }
         model.usd += row.usd
         model.requests += 1
         add(model.tokens, row.tokens)
