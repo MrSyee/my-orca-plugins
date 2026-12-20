@@ -17,6 +17,18 @@ test('published base list rates do not override the cost estimate', () => {
   assert.equal(listRatesOf('mystery-model'), undefined)
 })
 
+test('Astra applies the long rate to the entire request only above 272k input', () => {
+  const model = 'openai/gpt-6.3-astra'
+  assert.deepEqual(listRatesOf(model), { input: 8, cached: 0.4, output: 40 })
+  for (const input of [272_000, 272_001]) {
+    const price = priceOf(model, {}, input)
+    assert.ok(price)
+    const tokens = { input, cached: 200_000, cacheWrite: 50_000, output: 10_000 }
+    const expected = input === 272_000 ? 1.156 : 2.112016
+    assert.ok(Math.abs(costOf(tokens, price) - expected) < 1e-9)
+  }
+})
+
 test('prices cached reads and cache writes at their rates', () => {
   const opus = priceOf('claude-opus-5-5')
   assert.ok(opus)

@@ -90,6 +90,25 @@ test('falls back to the newest session in the workspace and fetches the rate onc
   await worker.deactivate()
 })
 
+test('an unresponsive rate service cannot block this refresh or the next one', async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'cost-home-'))
+  await session(home, A, 2)
+  let now = NOW
+  const worker = await mountWorker({
+    default: (orca) => {
+      createCostMonitor(orca, {
+        roots: { codexHome: path.join(home, '.codex'), claudeHome: path.join(home, '.claude') },
+        now: () => now, offsetHours: OFFSET_HOURS, rateTimeoutMs: 10,
+        fetcher: () => new Promise(() => {})
+      })
+    }
+  }, { host: mockHost({ results: { 'statusBar.update': { ok: true } } }) })
+  assert.equal((await worker.request('cost.refresh')).periods.today.usd, 2)
+  now += 86_400_000
+  assert.equal((await worker.request('cost.refresh')).periods.yesterday.usd, 2)
+  await worker.deactivate()
+})
+
 test('a quiet Orca terminal session yields to a busier one in the same folder', async () => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'cost-home-'))
   await session(home, A, 2)

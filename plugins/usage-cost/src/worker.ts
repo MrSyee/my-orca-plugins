@@ -94,7 +94,9 @@ async function codexTitles(codexHomes: string[]): Promise<Map<string, string>> {
   return merged
 }
 
-export type MonitorOptions = { roots?: AgentRoots; extraRootsDir?: string; fetcher?: Fetcher; offsetHours?: number; now?: () => number }
+export type MonitorOptions = { roots?: AgentRoots; extraRootsDir?: string; fetcher?: Fetcher; rateTimeoutMs?: number; offsetHours?: number; now?: () => number }
+
+const hostDeadline = () => ({ signal: AbortSignal.timeout(3000) })
 
 export function createCostMonitor(orca: OrcaWorkerApi, options: MonitorOptions = {}) {
   const roots = options.roots ?? defaultRoots()
@@ -113,24 +115,31 @@ export function createCostMonitor(orca: OrcaWorkerApi, options: MonitorOptions =
   let lastRollup: Rollup | null = null
 
   async function ensureRate(now: number): Promise<void> {
-    if (!rate) rate = storedRate(await orca.storage.get(RATE_KEY))
     if (isFresh(rate, now) || now - rateTried < 3_600_000) return
     rateTried = now
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('rate timeout')), options.rateTimeoutMs ?? 8000)
+    })
     try {
-      const fetched = parseRate(await fetcher(RATE_URL), now)
+      if (!rate) rate = storedRate(await Promise.race([orca.storage.get(RATE_KEY), deadline]))
+      if (isFresh(rate, now)) return
+      const fetched = parseRate(await Promise.race([fetcher(RATE_URL), deadline]), now)
       if (!fetched) throw new Error('KRW rate missing in the response')
       rate = fetched
-      await orca.storage.set(RATE_KEY, fetched)
+      await Promise.race([orca.storage.set(RATE_KEY, fetched), deadline])
     } catch (error) {
       orca.log('rate fetch failed: ' + messageOf(error))
+    } finally {
+      if (timer !== undefined) clearTimeout(timer)
     }
   }
 
   async function focused(): Promise<{ name: string; path: string; workspaceId: string | null } | null> {
     try {
-      const context = await orca.host.call('workspace.readContext')
+      const context = await orca.host.call('workspace.readContext', undefined, hostDeadline())
       if (!context) return null
-      const { workspaces } = await orca.host.call('workspace.list')
+      const { workspaces } = await orca.host.call('workspace.list', undefined, hostDeadline())
       const chosen =
         (context.workspaceId ? workspaces.find((entry) => entry.id === context.workspaceId) : undefined) ??
         workspaces.find((entry) => entry.name === context.displayName && (entry.branch ?? '') === (context.branch ?? ''))
@@ -144,7 +153,7 @@ export function createCostMonitor(orca: OrcaWorkerApi, options: MonitorOptions =
   async function terminalSessionIds(workspaceId: string | null): Promise<string[]> {
     if (!workspaceId || !orca.host.has('agents.list')) return []
     try {
-      const { agents } = await orca.host.call('agents.list', { workspaceId })
+      const { agents } = await orca.host.call('agents.list', { workspaceId }, hostDeadline())
       return agents
         .filter((agent) => agent.sessionId)
         .sort((a, b) => b.stateStartedAt - a.stateStartedAt)
@@ -247,7 +256,7 @@ export function createCostMonitor(orca: OrcaWorkerApi, options: MonitorOptions =
       .filter(Boolean)
       .join('\n')
     try {
-      await orca.host.call('statusBar.update', { id: STATUS_ITEM, visible: true, text, tooltip, tone: 'neutral' })
+      await orca.host.call('statusBar.update', { id: STATUS_ITEM, visible: true, text, tooltip, tone: 'neutral' }, hostDeadline())
     } catch (error) {
       orca.log('statusBar.update failed: ' + messageOf(error))
     }

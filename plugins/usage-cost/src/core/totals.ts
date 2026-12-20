@@ -102,7 +102,7 @@ export function rollUp(files: FileUsage[], titles: Map<string, string>, override
     file,
     top: topOf(file.agent, file.id),
     rows: file.rows.map((row) => {
-      const price = priceOf(row.model, overrides)
+      const price = priceOf(row.model, overrides, row.tokens.input)
       if (!price) unpriced.add(normalizeModel(row.model))
       return { ...row, model: normalizeModel(row.model), usd: price ? costOf(row.tokens, price) : 0, priced: price !== null,
         cacheSavingsUsd: price ? cacheSavingsOf(row.tokens, price) : undefined }

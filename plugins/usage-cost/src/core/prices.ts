@@ -1,4 +1,4 @@
-// List prices per 1M tokens (USD), from each vendor's docs as of 2026-11-26.
+// List prices per 1M tokens (USD). Astra 6.3 checked 2026-12-21 (30-minute writes).
 // These convert token counts to an API-list estimate; subscription billing (Copilot) differs.
 import type { ListRates, Tokens } from '../protocol'
 
@@ -6,6 +6,7 @@ export type Price = { in: number; out: number; read: number; write: number }
 
 /** read and write are multipliers of the input price. */
 export const PRICES: Record<string, Price> = {
+  'gpt-6.3-astra': { in: 8, out: 40, read: 0.05, write: 1.25 },
   'gpt-6.2-astra': { in: 8, out: 40, read: 0.05, write: 1 },
   'gpt-6.2-sol': { in: 2, out: 10, read: 0.05, write: 1 },
   'gpt-6.1-sol': { in: 2, out: 10, read: 0.05, write: 1 },
@@ -33,9 +34,13 @@ export function normalizeModel(model: string): string {
   return name
 }
 
-export function priceOf(model: string, overrides: Record<string, Price> = {}): Price | null {
+const ASTRA_LONG: Price = { in: 16, out: 60, read: 0.05, write: 1.25 }
+
+export function priceOf(model: string, overrides: Record<string, Price> = {}, input = 0): Price | null {
   const name = normalizeModel(model)
-  return overrides[name] ?? PRICES[name] ?? null
+  if (overrides[name]) return overrides[name]
+  if (name === 'gpt-6.3-astra' && input > 272_000) return ASTRA_LONG
+  return PRICES[name] ?? null
 }
 
 // Standard base rates checked 2026-12-02. Keep display-only differences separate
@@ -44,6 +49,7 @@ export function priceOf(model: string, overrides: Record<string, Price> = {}): P
 // https://platform.claude.com/docs/en/about-claude/pricing
 // https://ai.google.dev/gemini-api/docs/pricing
 const LIST_RATES: Readonly<Record<string, ListRates>> = {
+  'gpt-6.3-astra': { input: 8, cached: 0.4, output: 40 },
   'gpt-6.2-astra': { input: 8, cached: 0.4, output: 40 },
   'gpt-6.2-sol': { input: 2, cached: 0.1, output: 10 },
   'gpt-6.1-sol': { input: 2, cached: 0.1, output: 10 },
