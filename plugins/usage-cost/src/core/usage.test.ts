@@ -10,6 +10,30 @@ function totals(input: number, cached: number, output: number) {
   return { input_tokens: input, cached_input_tokens: cached, cache_write_input_tokens: 0, output_tokens: output, reasoning_output_tokens: 0, total_tokens: input + output }
 }
 
+test('excludes inherited Codex totals but keeps the baseline for later calls', async () => {
+  resetUsage()
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'cost-'))
+  const file = path.join(dir, 'rollout.jsonl')
+  const count = (info: object) => line({
+    timestamp: '2026-12-21T00:00:00Z', type: 'event_msg', payload: { type: 'token_count', info }
+  })
+  const first = count({
+    total_token_usage: { ...totals(26_929_941, 25_150_226, 174_142), cache_write_input_tokens: 132_614 },
+    last_token_usage: { ...totals(132_617, 130_730, 367), cache_write_input_tokens: 1884 }
+  })
+  await fs.writeFile(file,
+    line({ type: 'session_meta', payload: { id: 'fresh' } }) +
+    line({ type: 'turn_context', payload: { model: 'gpt-6.3-astra' } }) +
+    first + first + count({
+      total_token_usage: { ...totals(27_062_959, 25_282_840, 174_337), cache_write_input_tokens: 133_015 }
+    }), 'utf8')
+  const usage = await readUsage(file, 'codex')
+  assert.deepEqual(usage?.rows.map(row => row.tokens), [
+    { input: 132_617, cached: 130_730, cacheWrite: 1884, output: 367 },
+    { input: 133_018, cached: 132_614, cacheWrite: 401, output: 195 }
+  ])
+})
+
 test('turns Codex cumulative totals into per-call rows and reads only appended lines', async () => {
   resetUsage()
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'cost-'))

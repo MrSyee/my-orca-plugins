@@ -103,7 +103,7 @@ function codexLine(cursor: Cursor, record: Record<string, unknown>): void {
   const total = codexTotals(info?.total_token_usage)
   if (!total) return
   let delta: Tokens
-  if (total.total >= cursor.last.total) {
+  if (cursor.last.total > 0 && total.total >= cursor.last.total) {
     delta = {
       input: total.input - cursor.last.input,
       cached: total.cached - cursor.last.cached,
@@ -111,7 +111,8 @@ function codexLine(cursor: Cursor, record: Record<string, unknown>): void {
       output: total.output - cursor.last.output
     }
   } else {
-    // Totals drop after a compaction; the last call's own usage is still right.
+    // The first count can include prior history, and compaction can reset totals.
+    // Charge only this call, but keep the full counter as the next baseline.
     const last = codexTotals(info?.last_token_usage) ?? total
     delta = { input: last.input, cached: last.cached, cacheWrite: last.cacheWrite, output: last.output }
   }
