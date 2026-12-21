@@ -1,5 +1,11 @@
 import { assert, test } from 'orca/testing'
-import { contentBody, duration, hoverCard, layout, render } from './render.js'
+import { contentBody, duration, hoverCard, layout, render, usd } from './render.js'
+
+test('distinguishes free calls from unpriced and sub-cent calls', () => {
+  assert.equal(usd(0), '$0.00')
+  assert.equal(usd(null), '가격 없음')
+  assert.equal(usd(0.001), '<$0.01')
+})
 
 const now = Date.now()
 const session = (id, state, host = 'local') => ({ host, agent: 'codex', id, title: 'T ' + id, cwd: '/repo', project: 'repo', parent: null, state, turns: 1, startedAt: now - 60000, lastAt: now - 1000, now: state === 'running' ? 'exec' : null })

@@ -110,7 +110,7 @@ function claim(cursor: Cursor, model: string, tokens: Tokens, sameCall = false):
   if (!turn || (tokens.input === 0 && tokens.output === 0)) return
   let usage = turn.usages.at(-1)
   if (!sameCall || !usage) {
-    const price = priceOf(model)
+    const price = priceOf(model, {}, tokens.input)
     usage = { model, tokens, usd: price ? costOf(tokens, price) : null }
     turn.usages.push(usage)
   }

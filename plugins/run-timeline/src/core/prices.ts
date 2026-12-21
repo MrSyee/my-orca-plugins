@@ -1,4 +1,4 @@
-// List prices per 1M tokens (USD), from each vendor's docs as of 2026-11-26.
+// List prices per 1M tokens (USD). Astra 6.3 checked 2026-12-21 (30-minute writes).
 // These convert token counts to an API-list estimate; subscription billing (Copilot) differs.
 // Copied from usage-cost so both plugins price the same way.
 import type { Tokens } from '../protocol'
@@ -7,6 +7,7 @@ export type Price = { in: number; out: number; read: number; write: number }
 
 /** read and write are multipliers of the input price. */
 export const PRICES: Record<string, Price> = {
+  'gpt-6.3-astra': { in: 8, out: 40, read: 0.05, write: 1.25 },
   'gpt-6.2-astra': { in: 8, out: 40, read: 0.05, write: 1 },
   'gpt-6.2-sol': { in: 2, out: 10, read: 0.05, write: 1 },
   'gpt-6.1-sol': { in: 2, out: 10, read: 0.05, write: 1 },
@@ -20,7 +21,9 @@ export const PRICES: Record<string, Price> = {
   'claude-haiku-5.5': { in: 0.1, out: 0.5, read: 0.1, write: 1.25 },
   'gemini-4-carbon': { in: 2, out: 10, read: 0.05, write: 1 },
   'gemini-4-neon': { in: 3, out: 15, read: 0.05, write: 1 },
-  'gemini-4-hydrogen': { in: 1.5, out: 7.5, read: 0.05, write: 1 }
+  'gemini-4-hydrogen': { in: 1.5, out: 7.5, read: 0.05, write: 1 },
+  // Internal self-hosted model (no external API billing).
+  'deepseek-v4.1-flash': { in: 0, out: 0, read: 0, write: 0 }
 }
 
 /** Model names vary by route: claude-opus-5-5, openai/gpt-6.2-sol, gpt-6.2-sol-2026-11-01. */
@@ -32,9 +35,13 @@ export function normalizeModel(model: string): string {
   return name
 }
 
-export function priceOf(model: string, overrides: Record<string, Price> = {}): Price | null {
+const ASTRA_LONG: Price = { in: 16, out: 60, read: 0.05, write: 1.25 }
+
+export function priceOf(model: string, overrides: Record<string, Price> = {}, input = 0): Price | null {
   const name = normalizeModel(model)
-  return overrides[name] ?? PRICES[name] ?? null
+  if (overrides[name]) return overrides[name]
+  if (name === 'gpt-6.3-astra' && input > 272_000) return ASTRA_LONG
+  return PRICES[name] ?? null
 }
 
 /** USD for one bundle of tokens. input includes cached and cacheWrite tokens. */

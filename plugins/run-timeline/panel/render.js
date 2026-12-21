@@ -41,6 +41,7 @@ export function count(n) {
 
 export function usd(value) {
   if (value === null || value === undefined) return '가격 없음'
+  if (value === 0) return '$0.00'
   if (value < 0.01) return '<$0.01'
   return '$' + value.toFixed(value >= 10 ? 1 : 2)
 }
