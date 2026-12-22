@@ -3,9 +3,11 @@
 An Orca plugin that shows what a Codex or Claude Code session did, turn by turn, from the session
 files the agents already write. Inspired by [agent-run-inspector](https://github.com/th-yong/agent-run-inspector).
 
-- **Session picker**: sessions touched in the last 2 days, grouped as running, stalled (an open turn
-  with no new record for 20 minutes) and idle. Other machines carry a host badge and a tab.
-- **Turns**: one row per prompt with its step count and duration; the newest is open and followed.
+- **Sessions**: sessions touched in the last 2 days as collapsed cards, grouped as running, stalled
+  (an open turn with no new record for 20 minutes) and idle. Running ones sort by start, the rest by
+  last record, newest first. Click one to expand it. Other machines carry a host badge and a tab.
+- **Turns**: one row per prompt with its step count and duration, newest on top; the newest is open
+  and followed.
 - **Steps**: the last 5 steps of the open turn on one time axis, earlier ones folded behind
   "이전 N개 더 보기". A running step flows (CSS only). Failed tool calls are red.
 - **Tokens and cost**: each turn row shows its tokens and API list-price cost. Hover a step (or
@@ -36,7 +38,8 @@ plugin, for example an `rsync` launch agent every 30 seconds. The mirror's delay
 
 ## Permissions
 
-- `workspace:read`, `agent:read`: pick the session running in the focused workspace first.
+- `workspace:read`, `agent:read`: the worker reports the session running in the focused workspace. The
+  panel starts with every session collapsed and does not open it on its own.
 
 ## Develop
 

@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "run-timeline",
   "name": "Run Timeline",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Shows each Codex or Claude Code session's turns and the tool calls, thinking and replies inside them on a timeline, for this machine and for machines mirrored under ~/.orca/remote-usage. Reads session files only.",
   "engines": {
     "orca": ">=1.4.259"
