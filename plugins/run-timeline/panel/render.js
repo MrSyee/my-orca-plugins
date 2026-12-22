@@ -150,32 +150,44 @@ function turnRow(turn, ui, now) {
   return html + '</section>'
 }
 
-export function renderPicker(snapshot, ui) {
-  if (!ui.picker) return ''
-  const now = snapshot.generatedAt
+/** The open session's state line and its turns, newest first. */
+function sessionBody(ui, detail, now) {
+  if (!detail) return '<div class="note">불러오는 중…</div>'
+  return '<div class="info">' + escape(STATE[detail.state]) + (detail.now ? ' · 지금 <code>' + escape(detail.now) + '</code>' : '') +
+    ' · ' + detail.turnList.length + '턴 · <span title="' + escape(detail.cwd ?? '') + '">' + escape(detail.cwd ?? '') + '</span></div>' +
+    '<div class="turns">' + detail.turnList.toReversed().map((turn) => turnRow(turn, ui, now)).join('') + '</div>'
+}
+
+/** Every session as a collapsed card, grouped by state; the selected one is expanded in place. */
+function sessionList(snapshot, ui, detail, now) {
   const groups = [['running', '진행 중'], ['stalled', '멈춤'], ['idle', '대기·완료']]
-  let html = '<div class="picker">'
   const all = snapshot.sessions.filter((s) => ui.host === 'all' || s.host === ui.host)
+  if (!all.length) return '<div class="note">최근 2일 안에 기록된 세션이 없어요.</div>'
+  let html = ''
   for (const [state, label] of groups) {
-    const list = all.filter((s) => s.state === state)
+    // Running sessions keep their place while they work, so they sort by start, not last record.
+    const key = state === 'running' ? 'startedAt' : 'lastAt'
+    const list = all.filter((s) => s.state === state).sort((a, b) => b[key] - a[key])
     if (!list.length) continue
     const limit = state === 'idle' && !ui.allIdle ? 8 : list.length
+    const visible = list.filter((s, i) => i < limit || refOf(s) === ui.selected)
     html += '<div class="group">' + label + ' (' + list.length + ')</div>'
-    for (const s of list.slice(0, limit)) {
-      html += '<button class="pick' + (ui.selected === refOf(s) ? ' chosen' : '') + '" data-pick="' + escape(refOf(s)) + '">' + sessionLine(s, now) + '</button>'
+    for (const s of visible) {
+      const open = ui.selected === refOf(s)
+      html += '<section class="session' + (open ? ' open' : '') + '"><button class="pick" data-pick="' + escape(refOf(s)) + '" aria-expanded="' + open + '">' +
+        sessionLine(s, snapshot.generatedAt) + '<span class="chev">' + (open ? '▾' : '›') + '</span></button>' +
+        (open ? '<div class="sbody">' + sessionBody(ui, detail, now) + '</div>' : '') + '</section>'
     }
-    if (limit < list.length) html += '<button class="more" data-allidle>잠든 세션 ' + (list.length - limit) + '개 펼치기</button>'
+    if (visible.length < list.length) html += '<button class="more" data-allidle>잠든 세션 ' + (list.length - visible.length) + '개 펼치기</button>'
   }
-  return html + '</div>'
+  return html
 }
 
 export function render(snapshot, ui, detail) {
   if (!snapshot) return '<div class="note">세션을 읽는 중…</div>'
   const now = Date.now()
-  const selected = snapshot.sessions.find((s) => refOf(s) === ui.selected)
   const running = snapshot.sessions.filter((s) => s.state === 'running').length
   let html = '<header>'
-  html += '<button class="current" data-picker>' + (selected ? sessionLine(selected, snapshot.generatedAt) : '<span class="stitle">세션을 고르세요</span>') + '<span class="chev">' + (ui.picker ? '▴' : '▾') + '</span></button>'
   html += '<span class="count" title="진행 중인 세션"><span class="dot running"></span>' + running + '</span>'
   html += '<button class="ghost" data-refresh title="새로고침">↻</button></header>'
   if (snapshot.hosts.length > 1) {
@@ -183,13 +195,7 @@ export function render(snapshot, ui, detail) {
       '<button data-host="' + escape(host) + '" aria-pressed="' + (ui.host === host) + '">' + (host === 'all' ? '전체' : escape(host)) + '</button>').join('') + '</nav>'
   }
   if (snapshot.error) html += '<div class="alert">' + escape(snapshot.error) + '</div>'
-  html += renderPicker(snapshot, ui)
-  if (!selected) return html + '<div class="note">최근 2일 안에 기록된 세션이 없어요.</div>'
-  if (!detail) return html + '<div class="note">불러오는 중…</div>'
-  html += '<div class="info">' + escape(STATE[detail.state]) + (detail.now ? ' · 지금 <code>' + escape(detail.now) + '</code>' : '') +
-    ' · ' + detail.turnList.length + '턴 · <span title="' + escape(detail.cwd ?? '') + '">' + escape(detail.cwd ?? '') + '</span></div>'
-  html += '<div class="turns">' + detail.turnList.map((turn) => turnRow(turn, ui, now)).join('') + '</div>'
-  return html
+  return html + sessionList(snapshot, ui, detail, now)
 }
 
 export const nextShown = (shown) => shown + MORE

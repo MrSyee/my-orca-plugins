@@ -4,7 +4,7 @@ import { SHOWN, nextShown, refOf, render } from './render.js'
 const root = document.getElementById('app')
 let snapshot = null
 let detail = null
-const ui = { selected: null, picker: false, host: 'all', allIdle: false, openTurn: null, steps: null, shown: SHOWN, followLatest: true, openStep: null, content: null, promptTurn: null, promptContent: null }
+const ui = { selected: null, host: 'all', allIdle: false, openTurn: null, steps: null, shown: SHOWN, followLatest: true, openStep: null, content: null, promptTurn: null, promptContent: null }
 
 function draw() {
   // Keep the reader's scroll inside open text while the panel redraws.
@@ -85,9 +85,9 @@ async function load(name) {
     root.innerHTML = '<div class="alert">' + String(error?.message ?? error) + '</div>'
     return
   }
+  // Sessions start collapsed; one that left the list closes.
   if (!snapshot.sessions.some((s) => refOf(s) === ui.selected)) {
-    const first = snapshot.focused ?? snapshot.sessions.find((s) => s.state === 'running') ?? snapshot.sessions[0]
-    ui.selected = first ? refOf(first) : null
+    ui.selected = null
     detail = null
   }
   draw()
@@ -113,11 +113,9 @@ root.addEventListener('click', (event) => {
   const target = event.target.closest('button')
   if (!target) return
   const data = target.dataset
-  if (data.picker !== undefined) ui.picker = !ui.picker
-  else if (data.pick) {
+  if (data.pick) {
     closeContent()
-    ui.selected = data.pick
-    ui.picker = false
+    ui.selected = ui.selected === data.pick ? null : data.pick
     ui.followLatest = true
     ui.openTurn = null
     ui.steps = null
