@@ -21,7 +21,7 @@ requests is counted differently and will not match.
 
 Files touched in the last 14 days are read once in full, then only what is appended. Prices live in
 `src/core/prices.ts` (USD per 1M tokens, with cache read and write multipliers, from vendor docs
-checked 2026-11-26). A model without a price counts as 0 and is listed in the panel.
+checked 2026-12-22). A model without a price counts as 0 and is listed in the panel.
 
 Other tools may price differently. For example 9router records Claude Opus 5.5 at older rates
 ($5 / $25, cache read 0.1x) where this plugin uses $4 / $20 and 0.05x, so its totals come out about

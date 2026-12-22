@@ -1,4 +1,4 @@
-// List prices per 1M tokens (USD). Astra 6.3 checked 2026-12-21 (30-minute writes).
+// List prices per 1M tokens (USD). Claude 5.6 (5-minute cache writes) and Astra 6.3 (30-minute writes) checked 2026-12-22.
 // These convert token counts to an API-list estimate; subscription billing (Copilot) differs.
 // Copied from usage-cost so both plugins price the same way.
 import type { Tokens } from '../protocol'
@@ -16,7 +16,9 @@ export const PRICES: Record<string, Price> = {
   'gpt-5.6-sol': { in: 2, out: 10, read: 0.1, write: 1 },
   'gpt-5.6-luna': { in: 0.1, out: 0.5, read: 0.1, write: 1 },
   'claude-fable-5.2': { in: 8, out: 40, read: 0.025, write: 1.25 },
+  'claude-opus-5.6': { in: 4, out: 20, read: 0.05, write: 1.25 },
   'claude-opus-5.5': { in: 4, out: 20, read: 0.05, write: 1.25 },
+  'claude-sonnet-5.6': { in: 2, out: 10, read: 0.05, write: 1.25 },
   'claude-sonnet-5.5': { in: 2, out: 10, read: 0.05, write: 1.25 },
   'claude-haiku-5.5': { in: 0.1, out: 0.5, read: 0.1, write: 1.25 },
   'gemini-4-carbon': { in: 2, out: 10, read: 0.05, write: 1 },

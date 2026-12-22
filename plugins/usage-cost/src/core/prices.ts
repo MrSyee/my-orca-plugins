@@ -1,4 +1,4 @@
-// List prices per 1M tokens (USD). Astra 6.3 checked 2026-12-21 (30-minute writes).
+// List prices per 1M tokens (USD). Claude 5.6 (5-minute cache writes) and Astra 6.3 (30-minute writes) checked 2026-12-22.
 // These convert token counts to an API-list estimate; subscription billing (Copilot) differs.
 import type { ListRates, Tokens } from '../protocol'
 
@@ -15,7 +15,9 @@ export const PRICES: Record<string, Price> = {
   'gpt-5.6-sol': { in: 2, out: 10, read: 0.1, write: 1 },
   'gpt-5.6-luna': { in: 0.1, out: 0.5, read: 0.1, write: 1 },
   'claude-fable-5.2': { in: 8, out: 40, read: 0.025, write: 1.25 },
+  'claude-opus-5.6': { in: 4, out: 20, read: 0.05, write: 1.25 },
   'claude-opus-5.5': { in: 4, out: 20, read: 0.05, write: 1.25 },
+  'claude-sonnet-5.6': { in: 2, out: 10, read: 0.05, write: 1.25 },
   'claude-sonnet-5.5': { in: 2, out: 10, read: 0.05, write: 1.25 },
   'claude-haiku-5.5': { in: 0.1, out: 0.5, read: 0.1, write: 1.25 },
   'gemini-4-carbon': { in: 2, out: 10, read: 0.05, write: 1 },
@@ -43,7 +45,7 @@ export function priceOf(model: string, overrides: Record<string, Price> = {}, in
   return PRICES[name] ?? null
 }
 
-// Standard base rates checked 2026-12-02. Keep display-only differences separate
+// Standard base rates checked 2026-12-22. Keep display-only differences separate
 // so the cost estimate does not change until its billing assumptions are updated.
 // https://developers.openai.com/api/docs/pricing
 // https://platform.claude.com/docs/en/about-claude/pricing
@@ -58,7 +60,9 @@ const LIST_RATES: Readonly<Record<string, ListRates>> = {
   'gpt-5.6-sol': { input: 5, cached: 0.5, output: 30 },
   'gpt-5.6-luna': { input: 0.2, cached: 0.02, output: 1.2 },
   'claude-fable-5.2': { input: 8, cached: 0.2, output: 40 },
+  'claude-opus-5.6': { input: 4, cached: 0.2, output: 20 },
   'claude-opus-5.5': { input: 4, cached: 0.2, output: 20 },
+  'claude-sonnet-5.6': { input: 2, cached: 0.1, output: 10 },
   'claude-sonnet-5.5': { input: 2, cached: 0.1, output: 10 },
   'claude-haiku-5.5': { input: 0.1, cached: 0.01, output: 0.5 },
   'gemini-4-carbon': { input: 4, cached: 0.2, output: 20 },

@@ -3,6 +3,7 @@ import { cacheSavingsOf, costOf, listRatesOf, normalizeModel, priceOf } from './
 
 test('normalizes model names from different routes', () => {
   assert.equal(normalizeModel('claude-opus-5-5'), 'claude-opus-5.5')
+  assert.equal(normalizeModel('claude-opus-5-6'), 'claude-opus-5.6')
   assert.equal(normalizeModel('openai/gpt-6.2-sol'), 'gpt-6.2-sol')
   assert.equal(normalizeModel('gpt-6.2-sol-2026-11-01'), 'gpt-6.2-sol')
   assert.equal(normalizeModel('claude-opus-5-5-20261101'), 'claude-opus-5.5')
@@ -15,6 +16,13 @@ test('published base list rates do not override the cost estimate', () => {
   assert.deepEqual(listRatesOf('gpt-5.6-sol'), { input: 5, cached: 0.5, output: 30 })
   assert.equal(priceOf('gpt-5.6-sol')?.in, 2)
   assert.equal(listRatesOf('mystery-model'), undefined)
+})
+
+test('prices Claude 5.6 with the published base and cache rates', () => {
+  assert.deepEqual(priceOf('claude-opus-5.6'), { in: 4, out: 20, read: 0.05, write: 1.25 })
+  assert.deepEqual(listRatesOf('claude-opus-5.6'), { input: 4, cached: 0.2, output: 20 })
+  assert.deepEqual(priceOf('claude-sonnet-5.6'), { in: 2, out: 10, read: 0.05, write: 1.25 })
+  assert.deepEqual(listRatesOf('claude-sonnet-5.6'), { input: 2, cached: 0.1, output: 10 })
 })
 
 test('Astra applies the long rate to the entire request only above 272k input', () => {

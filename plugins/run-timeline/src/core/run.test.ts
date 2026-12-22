@@ -71,7 +71,7 @@ test('reads Claude Code tool_use and tool_result pairs, skipping subagent lines'
   assert.equal(run?.turns[0].end, Date.parse(t(5)))
 })
 
-test('prices Astra per call and keeps internal DeepSeek free', async () => {
+test('prices Astra and Claude 5.6 per call and keeps internal DeepSeek free', async () => {
   resetRuns()
   const file = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'run-')), 'rollout.jsonl')
   const call = (model: string, input: number) => line({
@@ -82,9 +82,10 @@ test('prices Astra per call and keeps internal DeepSeek free', async () => {
     line({ timestamp: t(0), type: 'session_meta', payload: { id: 'price' } }) +
     line({ timestamp: t(0), type: 'event_msg', payload: { type: 'task_started' } }) +
     call('openai/gpt-6.3-astra', 272_000) + call('gpt-6.3-astra', 272_001) +
+    call('claude-opus-5-6', 1_000_000) + call('claude-sonnet-5-6', 1_000_000) +
     call('deepseek-v4.1-flash', 300_000) + call('unknown', 300_000), 'utf8')
   const run = await readRun(file, 'codex')
-  assert.deepEqual(run?.turns[0].usages.map(u => u.usd), [1.156, 2.112016, 0, null])
+  assert.deepEqual(run?.turns[0].usages.map(u => u.usd), [1.156, 2.112016, 3.49, 1.745, 0, null])
 })
 
 test('gives each model call to the steps it produced', async () => {
